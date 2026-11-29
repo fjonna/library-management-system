@@ -246,6 +246,13 @@ bash scripts/deploy.sh <domain>
 
 Secrets live only in `.env` on the machine and are never committed. Only `.env.example` with placeholder values is in the repo.
 
+### Manual production settings
+
+A few things are set by hand in the Keycloak admin console on the live `library` realm instead of the realm export, because realm import only creates a realm — it never updates one that already exists, and local dev has no mail server to test against:
+
+- **Verify email**: Realm settings → Login → **Verify email** = ON.
+- **SMTP**: Realm settings → Email (host, credentials). Not stored in the repo.
+
 ## Project layout
 
 ```
