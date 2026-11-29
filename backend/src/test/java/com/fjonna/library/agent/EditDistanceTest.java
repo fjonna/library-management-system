@@ -18,10 +18,24 @@ class EditDistanceTest {
     }
 
     @Test
-    void shortWordsRequireExactMatch() {
+    void veryShortWordsRequireExactMatch() {
         assertThat(EditDistance.closeEnough("sa", "sa")).isTrue();
         assertThat(EditDistance.closeEnough("so", "sa")).isFalse();
-        assertThat(EditDistance.closeEnough("most", "cost")).isFalse();
+        assertThat(EditDistance.closeEnough("ne", "nen")).isFalse();
+    }
+
+    /**
+     * The 4-letter floor does let a few short, common words collide at distance 1 (e.g. "most" ~
+     * "cost") - that's accepted at this raw level and absorbed by callers that make a structural
+     * decision from a single match: {@link Vocabulary#matchExplicitField} skips this fallback
+     * entirely (see {@link VocabularyTest#matchExplicitFieldIgnoresTheMostCostCollision}), and the
+     * fallback "did you mean" scorer treats one match as just one signal among several.
+     */
+    @Test
+    void fourLetterWordsToleratesOneEdit() {
+        assertThat(EditDistance.closeEnough("most", "cost")).isTrue();
+        assertThat(EditDistance.closeEnough("book", "boot")).isTrue();
+        assertThat(EditDistance.closeEnough("xost", "zebra")).isFalse();
     }
 
     @Test
@@ -40,7 +54,7 @@ class EditDistanceTest {
     @Test
     void toleranceScalesWithReferenceLength() {
         assertThat(EditDistance.toleranceFor(3)).isZero();
-        assertThat(EditDistance.toleranceFor(5)).isEqualTo(1);
+        assertThat(EditDistance.toleranceFor(4)).isEqualTo(1);
         assertThat(EditDistance.toleranceFor(7)).isEqualTo(1);
         assertThat(EditDistance.toleranceFor(8)).isEqualTo(2);
     }

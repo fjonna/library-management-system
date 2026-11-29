@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,11 +24,8 @@ public class AgentService {
     private static final int MAX_EXAMPLES_ADMIN = 8;
     private static final Random RANDOM = new Random();
 
-    /** Pure grammar/function words excluded from "did you mean" scoring so they don't inflate overlap. */
-    private static final Set<String> STOPWORDS = Set.of(
-        "what", "is", "the", "a", "an", "of", "my", "i", "do", "does", "did", "are", "am", "to",
-        "in", "on", "for", "and", "it", "this", "that", "have", "has", "me", "you",
-        "cili", "cila", "eshte", "te", "e", "dhe", "per", "ne", "nga", "kam", "ka", "kjo", "une");
+    /** Minimum keyword-overlap score (see {@link #wordOverlap}) before a fuzzy match counts at all. */
+    private static final int MIN_MATCH_SCORE = 2;
 
     /** Safe for any user to ask: never ranks or lists other users. */
     public static final List<String> COMMON_EXAMPLES = List.of(
@@ -176,7 +172,7 @@ public class AgentService {
                                        UUID scope, boolean admin, boolean albanian) {
         QuerySpec spec = parser.toSpec(question, genres, authors);
         if (specHelper.isEmpty(spec)) {
-            return unknownResult(admin, question, albanian);
+            return resolveFuzzyMatch(admin, question, albanian);
         }
         if (spec.groupBy() == GroupBy.USER && !admin) {
             return adminOnly();
@@ -206,26 +202,53 @@ public class AgentService {
     }
 
     /**
-     * No spec signal at all: say so explicitly, in the question's own language, and suggest a close
-     * example (edit-distance word overlap) when one exists - from that language's examples only, so
-     * an Albanian question is never followed by an all-English suggestion list (or vice versa).
+     * No deterministic signal at all: try a keyword-based fuzzy match - ignoring filler words,
+     * tolerant of typos and inflected word forms (see {@link Vocabulary}) - against the known
+     * example questions, in the question's own language, and apply three confidence tiers:
+     * <ul>
+     *   <li>nothing clears {@link #MIN_MATCH_SCORE} -> the plain "I did not understand" reply with a
+     *       handful of example questions ({@link #notUnderstoodResult});</li>
+     *   <li>otherwise -> a two-option "Did you mean ... or ...?" ({@link #didYouMeanEither}), never
+     *       auto-executed. By construction the deterministic parser already failed on this question,
+     *       so even a single standout match is still only a fuzzy guess, not a confident answer - a
+     *       "clear winner" only ever comes from the deterministic parser succeeding outright, which
+     *       the wider matching in {@link Vocabulary} now lets happen for far more real phrasings than
+     *       before, without this fallback layer ever needing to execute an unverified guess.</li>
+     * </ul>
      */
-    private QueryResult unknownResult(boolean admin, String question, boolean albanian) {
+    private QueryResult resolveFuzzyMatch(boolean admin, String question, boolean albanian) {
         List<String> pool = new ArrayList<>(COMMON_EXAMPLES);
         if (admin) pool.addAll(ADMIN_ONLY_EXAMPLES);
         List<String> inLanguage = pool.stream().filter(e -> Vocabulary.isAlbanian(e) == albanian).toList();
         List<String> candidates = inLanguage.isEmpty() ? pool : inLanguage;
+
         List<String> qWords = Normalizer.words(Normalizer.normalize(question));
         List<String> ranked = rankByCloseness(qWords, candidates);
-        boolean hasMatch = !ranked.isEmpty() && wordOverlap(qWords, ranked.get(0)) >= 2;
-        String summary = hasMatch
-            ? (albanian ? "A kishe dëshiruar të pyesje: " + ranked.get(0) + "?" : "Did you mean: " + ranked.get(0) + "?")
-            : (albanian ? "Provo një nga këto pyetje." : "Try one of these questions.");
-        List<String> picked = hasMatch ? ranked.subList(0, Math.min(3, ranked.size())) : pickFrom(candidates, 3);
+        int topScore = ranked.isEmpty() ? 0 : wordOverlap(qWords, ranked.get(0));
+
+        if (topScore < MIN_MATCH_SCORE || ranked.size() < 2) {
+            return notUnderstoodResult(albanian, pickFrom(candidates, 3));
+        }
+        return didYouMeanEither(albanian, ranked.get(0), ranked.get(1));
+    }
+
+    private QueryResult didYouMeanEither(boolean albanian, String optionA, String optionB) {
+        String summary = albanian
+            ? "A doje të pyesje: \"" + optionA + "\" apo \"" + optionB + "\"?"
+            : "Did you mean: \"" + optionA + "\" or \"" + optionB + "\"?";
+        String understood = albanian ? "Pyetje e paqartë" : "That question is ambiguous";
+        String title = albanian ? "Dy pyetje të mundshme" : "Two possible questions";
+        List<List<Object>> rows = List.of(List.<Object>of(optionA), List.<Object>of(optionB));
+        return new QueryResult(Intent.UNKNOWN.name(), understood, title, summary,
+            List.of("Example questions"), rows, true);
+    }
+
+    private QueryResult notUnderstoodResult(boolean albanian, List<String> examples) {
+        String summary = albanian ? "Provo një nga këto pyetje." : "Try one of these questions.";
         String understood = albanian ? "Nuk e kuptova këtë pyetje" : "I could not understand that question";
         String title = albanian ? "Nuk e kuptova" : "I did not understand that";
-        return new QueryResult(Intent.UNKNOWN.name(), understood, title,
-            summary, List.of("Example questions"), picked.stream().map(e -> List.<Object>of(e)).toList(), true);
+        return new QueryResult(Intent.UNKNOWN.name(), understood, title, summary,
+            List.of("Example questions"), examples.stream().map(e -> List.<Object>of(e)).toList(), true);
     }
 
     /** Deterministic, stable-sorted by how many of the question's words fuzzy-match each example's words. */
@@ -239,10 +262,10 @@ public class AgentService {
         List<String> exWords = Normalizer.words(Normalizer.normalize(example));
         int score = 0;
         for (String qw : qWords) {
-            if (STOPWORDS.contains(qw)) continue;
+            if (Vocabulary.FILLER_WORDS.contains(qw)) continue;
             for (String ew : exWords) {
-                if (STOPWORDS.contains(ew)) continue;
-                if (EditDistance.closeEnough(qw, ew)) {
+                if (Vocabulary.FILLER_WORDS.contains(ew)) continue;
+                if (Vocabulary.matchesKeyword(qw, ew)) {
                     score++;
                     break;
                 }

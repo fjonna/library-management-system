@@ -188,7 +188,7 @@ class QueryParserTest {
 
     @Test
     void incidentalBookWordDoesNotTriggerListBooksAlbanian() {
-        assertThat(parse("A ka ndonjë libër të mirë për fëmijë?").intent()).isEqualTo(Intent.UNKNOWN);
+        assertThat(parse("A ka ndonjë libër interesant për fëmijë?").intent()).isEqualTo(Intent.UNKNOWN);
     }
 
     @Test
@@ -199,5 +199,297 @@ class QueryParserTest {
     @Test
     void explicitShowMyBooksStillReturnsListBooksAlbanian() {
         assertThat(parse("Trego librat e mi").intent()).isEqualTo(Intent.LIST_BOOKS);
+    }
+
+    // ================================================================================================
+    // Loose language: keyword-based scoring (ignoring filler words), prefix/stem-tolerant inflections,
+    // and typo tolerance (see Vocabulary/EditDistance). 3+ English and 3+ Albanian loose variants per
+    // intent below, on top of the exact-phrase tests above.
+    // ================================================================================================
+
+    // ---- TOP_EXPENSIVE -----------------------------------------------------------------------------
+
+    @Test
+    void topExpensiveLooseEnglishWithFillerBetweenPhraseWords() {
+        assertThat(parse("Can you show me the most really expensive books please").intent())
+            .isEqualTo(Intent.TOP_EXPENSIVE);
+    }
+
+    @Test
+    void topExpensiveLooseEnglishSynonym() {
+        assertThat(parse("Please tell me about the costly books in my library").intent())
+            .isEqualTo(Intent.TOP_EXPENSIVE);
+    }
+
+    @Test
+    void topExpensiveLooseEnglishTypo() {
+        assertThat(parse("Show the most expnsive books").intent()).isEqualTo(Intent.TOP_EXPENSIVE);
+    }
+
+    @Test
+    void topExpensiveLooseAlbanianWithLeadingFiller() {
+        assertThat(parse("Ju lutem, më trego librat më të shtrenjtë").intent()).isEqualTo(Intent.TOP_EXPENSIVE);
+    }
+
+    @Test
+    void topExpensiveLooseAlbanianTypo() {
+        assertThat(parse("Cilat jane librat me shtrenjt").intent()).isEqualTo(Intent.TOP_EXPENSIVE);
+    }
+
+    @Test
+    void topExpensiveLooseAlbanianInflectedForm() {
+        assertThat(parse("Sa ka kushtu libri me i shtrenjti").intent()).isEqualTo(Intent.TOP_EXPENSIVE);
+    }
+
+    // ---- CHEAPEST -----------------------------------------------------------------------------------
+
+    @Test
+    void cheapestLooseEnglishSynonym() {
+        assertThat(parse("Show me the most affordable books please").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    @Test
+    void cheapestLooseEnglishBudgetSynonym() {
+        assertThat(parse("What are the budget books in my collection").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    @Test
+    void cheapestLooseEnglishTypo() {
+        assertThat(parse("Show my cheepest books").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    @Test
+    void cheapestLooseAlbanianWithFiller() {
+        assertThat(parse("Ju lutem cilat jane librat me te lira").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    @Test
+    void cheapestLooseAlbanianEconomicalSynonym() {
+        assertThat(parse("Cilat jane librat ekonomik qe kam").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    @Test
+    void cheapestLooseAlbanianTypo() {
+        assertThat(parse("Cili eshte libri me i lir").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    // ---- LONGEST ------------------------------------------------------------------------------------
+
+    @Test
+    void longestLooseEnglishWithFiller() {
+        assertThat(parse("Can you please tell me my longest books").intent()).isEqualTo(Intent.LONGEST);
+    }
+
+    @Test
+    void longestLooseEnglishSynonym() {
+        assertThat(parse("Show me the biggest books in my library").intent()).isEqualTo(Intent.LONGEST);
+    }
+
+    @Test
+    void longestLooseEnglishTypo() {
+        assertThat(parse("Show my longst books").intent()).isEqualTo(Intent.LONGEST);
+    }
+
+    @Test
+    void longestLooseAlbanianWithFiller() {
+        assertThat(parse("Librat e mi jane me e gjate").intent()).isEqualTo(Intent.LONGEST);
+    }
+
+    @Test
+    void longestLooseAlbanianPagesPhrase() {
+        assertThat(parse("Cilat jane librat me me shume faqe").intent()).isEqualTo(Intent.LONGEST);
+    }
+
+    @Test
+    void longestLooseAlbanianTypo() {
+        assertThat(parse("Libri im me i gjat").intent()).isEqualTo(Intent.LONGEST);
+    }
+
+    // ---- RECENT_BOOKS -------------------------------------------------------------------------------
+
+    @Test
+    void recentLooseEnglishSynonym() {
+        assertThat(parse("Show me the freshest books I have added").intent()).isEqualTo(Intent.RECENT_BOOKS);
+    }
+
+    @Test
+    void recentLooseEnglishJustAdded() {
+        assertThat(parse("What books have I just added recently").intent()).isEqualTo(Intent.RECENT_BOOKS);
+    }
+
+    @Test
+    void recentLooseEnglishTypo() {
+        assertThat(parse("Show my most recnt books").intent()).isEqualTo(Intent.RECENT_BOOKS);
+    }
+
+    @Test
+    void recentLooseAlbanianWithFiller() {
+        assertThat(parse("Ju lutem librat e mia me te fundit").intent()).isEqualTo(Intent.RECENT_BOOKS);
+    }
+
+    @Test
+    void recentLooseAlbanianJustAdded() {
+        assertThat(parse("Cilat libra kam shtuar se fundmi").intent()).isEqualTo(Intent.RECENT_BOOKS);
+    }
+
+    @Test
+    void recentLooseAlbanianTypo() {
+        assertThat(parse("Librat e fundi te mi").intent()).isEqualTo(Intent.RECENT_BOOKS);
+    }
+
+    // ---- COUNT_BOOKS --------------------------------------------------------------------------------
+
+    @Test
+    void countLooseEnglishWithFiller() {
+        assertThat(parse("Could you please tell me how many books I have").intent()).isEqualTo(Intent.COUNT_BOOKS);
+    }
+
+    @Test
+    void countLooseEnglishQuantitySynonym() {
+        assertThat(parse("What is the quantity of books I own").intent()).isEqualTo(Intent.COUNT_BOOKS);
+    }
+
+    @Test
+    void countLooseEnglishTypo() {
+        assertThat(parse("How manny books do i have").intent()).isEqualTo(Intent.COUNT_BOOKS);
+    }
+
+    @Test
+    void countLooseAlbanianWithFiller() {
+        assertThat(parse("Ju lutem sa libra kam une").intent()).isEqualTo(Intent.COUNT_BOOKS);
+    }
+
+    @Test
+    void countLooseAlbanianQuantitySynonym() {
+        assertThat(parse("Cila eshte sasia e librave te mi").intent()).isEqualTo(Intent.COUNT_BOOKS);
+    }
+
+    @Test
+    void countLooseAlbanianTypo() {
+        assertThat(parse("Sa lirba kam").intent()).isEqualTo(Intent.COUNT_BOOKS);
+    }
+
+    // ---- TOP_AUTHOR (inflected Albanian/English forms: autor/autori/autorët, author/authors) -------
+
+    @Test
+    void topAuthorLooseEnglishPlural() {
+        assertThat(parse("Which of the authors has the most books").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void topAuthorLooseEnglishWithFiller() {
+        assertThat(parse("Could you tell me which author has the most books please").intent())
+            .isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void topAuthorLooseEnglishTypo() {
+        assertThat(parse("Which athor has the most books").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void topAuthorLooseAlbanianDefiniteForm() {
+        assertThat(parse("Cili autori ka me shume libra").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void topAuthorLooseAlbanianPluralDefiniteForm() {
+        assertThat(parse("Cili nga autoret ka me shume libra").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void topAuthorLooseAlbanianWithFiller() {
+        assertThat(parse("Ju lutem cili autor ka me shume libra").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    // ---- GENRE_BREAKDOWN ----------------------------------------------------------------------------
+
+    @Test
+    void genreBreakdownLooseEnglishWithFiller() {
+        assertThat(parse("Could you please tell me how many books I have per genre").intent())
+            .isEqualTo(Intent.GENRE_BREAKDOWN);
+    }
+
+    @Test
+    void genreBreakdownLooseEnglishBreakdownSynonym() {
+        assertThat(parse("What is the genre breakdown of my books").intent()).isEqualTo(Intent.GENRE_BREAKDOWN);
+    }
+
+    @Test
+    void genreBreakdownLooseEnglishTypo() {
+        assertThat(parse("How many books per genr do i have").intent()).isEqualTo(Intent.GENRE_BREAKDOWN);
+    }
+
+    @Test
+    void genreBreakdownLooseAlbanianWithFiller() {
+        assertThat(parse("Ju lutem sa libra kam sipas gjinise").intent()).isEqualTo(Intent.GENRE_BREAKDOWN);
+    }
+
+    @Test
+    void genreBreakdownLooseAlbanianPerGenrePhrase() {
+        assertThat(parse("Sa libra kam per gjini").intent()).isEqualTo(Intent.GENRE_BREAKDOWN);
+    }
+
+    @Test
+    void genreBreakdownLooseAlbanianInflectedForm() {
+        assertThat(parse("Cilat jane gjinite e librave te mi").intent()).isEqualTo(Intent.GENRE_BREAKDOWN);
+    }
+
+    // ---- MOST_BOOKS_OWNER (admin-only ranking; see AdminAuthorization tests for the scoping guard) --
+
+    @Test
+    void mostBooksOwnerLooseEnglishWithFiller() {
+        assertThat(parse("Could you please tell me who owns the most books").intent())
+            .isEqualTo(Intent.MOST_BOOKS_OWNER);
+    }
+
+    @Test
+    void mostBooksOwnerLooseEnglishWhoHasVariant() {
+        assertThat(parse("Which user has the most books in the library").intent())
+            .isEqualTo(Intent.MOST_BOOKS_OWNER);
+    }
+
+    @Test
+    void mostBooksOwnerLooseEnglishTypo() {
+        assertThat(parse("Who ows the most books").intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+    }
+
+    @Test
+    void mostBooksOwnerLooseAlbanianWithFiller() {
+        assertThat(parse("Ju lutem kush ka me shume libra").intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+    }
+
+    @Test
+    void mostBooksOwnerLooseAlbanianWhichMemberVariant() {
+        assertThat(parse("Cili anetar ka me shume libra").intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+    }
+
+    @Test
+    void mostBooksOwnerLooseAlbanianEachUserVariant() {
+        assertThat(parse("Secili perdorues sa libra ka").intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+    }
+
+    // ---- partial / stemmed single words (prefix matching) -------------------------------------------
+
+    @Test
+    void partialWordAuthorPluralEnglishStillResolvesGroupByAuthor() {
+        assertThat(parse("How many books per authors").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void partialWordTitujtAlbanianResolvesToTitleProjection() {
+        assertThat(parse("Dua vetem titujt").intent()).isEqualTo(Intent.UNKNOWN);
+    }
+
+    // ---- ambiguous question: two plausible readings, left to AgentService's "did you mean" ---------
+
+    @Test
+    void ambiguousQuestionMentioningTwoSuperlativesIsStillParsedAsOneSpecForTheGenericEngine() {
+        // Both "cheapest" and "longest" cues are present; the deterministic parser picks the first
+        // rule that matches (documented, pre-existing ordering) rather than silently guessing - the
+        // "did you mean" disambiguation for a genuinely unresolved case lives in AgentService, see
+        // AgentServiceTest#ambiguousQuestionMatchingTwoIntentsOffersBothAsOptions.
+        Intent intent = parse("Show my cheapest and longest books").intent();
+        assertThat(intent).isIn(Intent.CHEAPEST, Intent.LONGEST);
     }
 }

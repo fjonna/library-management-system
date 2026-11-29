@@ -268,14 +268,33 @@ class AgentServiceTest {
         assertThat(result.summary()).contains("3,450").contains("12 books");
     }
 
+    /**
+     * A typo'd-but-close question never auto-executes a guessed interpretation (the deterministic
+     * parser already failed here, by construction of this test) - it always offers two options, with
+     * the closest match first.
+     */
     @Test
-    void unknownQuestionCloseToAnExampleSuggestsItByName() {
+    void unknownQuestionCloseToAnExampleOffersItAsTheFirstOfTwoOptions() {
         stubUnknownWithSpec(new QuerySpec(Aggregate.LIST, null, QuerySpec.Filters.NONE, null, null, null));
 
         QueryResult result = service.answer(uid, false, "Show the five most expnsive books");
 
         assertThat(result.suggestedQuestions()).isTrue();
-        assertThat(result.summary()).isEqualTo("Did you mean: Show the five most expensive books?");
+        assertThat(result.summary()).startsWith("Did you mean: \"Show the five most expensive books\" or \"");
+        assertThat(result.rows()).hasSize(2);
+        assertThat(result.rows().get(0).get(0)).isEqualTo("Show the five most expensive books");
+    }
+
+    @Test
+    void ambiguousQuestionMatchingTwoIntentsOffersBothAsOptions() {
+        stubUnknownWithSpec(new QuerySpec(Aggregate.LIST, null, QuerySpec.Filters.NONE, null, null, null));
+
+        // Mentions both "cheapest" and "expensive" cues strongly enough to tie two examples.
+        QueryResult result = service.answer(uid, false, "Show my cheapest and most expensive books");
+
+        assertThat(result.suggestedQuestions()).isTrue();
+        assertThat(result.summary()).contains("\"Show the five most expensive books\"")
+            .contains("\"Show my cheapest 3 books\"");
     }
 
     @Test
@@ -286,6 +305,17 @@ class AgentServiceTest {
 
         assertThat(result.suggestedQuestions()).isTrue();
         assertThat(result.summary()).isEqualTo("Try one of these questions.");
+    }
+
+    @Test
+    void gibberishQuestionFallsBackToNotUnderstood() {
+        stubUnknownWithSpec(new QuerySpec(Aggregate.LIST, null, QuerySpec.Filters.NONE, null, null, null));
+
+        QueryResult result = service.answer(uid, false, "asdkj qwop zzxc blargh");
+
+        assertThat(result.suggestedQuestions()).isTrue();
+        assertThat(result.summary()).isEqualTo("Try one of these questions.");
+        assertThat(result.rows()).hasSize(3);
     }
 
     @Test

@@ -26,14 +26,17 @@ public final class EditDistance {
     }
 
     /**
-     * Max allowed edit distance for a reference word of this length: 0 (<5), 1 (5-7), 2 (longer).
-     * The spec calls for tolerance starting at length 4, but common 4-letter words collide too
-     * easily at distance 1 (e.g. "most" vs. "cost") and cause false keyword matches, so the floor
-     * here is 5 - still generous enough for every typo example this feature targets ("fantsy" is 6,
-     * "expesnive" is 9).
+     * Max allowed edit distance for a reference word of this length: 0 (<4), 1 (4-7), 2 (longer).
+     * Lowering the floor to 4 does let a handful of short, common words collide at distance 1 (e.g.
+     * "most" vs. "cost") - that risk is accepted here and absorbed by callers that make a structural
+     * decision from a single keyword match: {@link Vocabulary#matchExplicitField} deliberately skips
+     * this fuzzy fallback (see {@link Vocabulary#matchesFieldWord}) so a stray collision there can
+     * never silently redirect an aggregate to the wrong column. Everywhere else - general phrase/
+     * keyword matching, the "did you mean" fallback scorer - a single collision is just one of
+     * several signals, not a standalone decision, so the wider tolerance is safe.
      */
     public static int toleranceFor(int referenceLength) {
-        if (referenceLength < 5) return 0;
+        if (referenceLength < 4) return 0;
         if (referenceLength <= 7) return 1;
         return 2;
     }
