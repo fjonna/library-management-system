@@ -21,7 +21,7 @@ public class SpecParser {
     private final Vocabulary vocab = new Vocabulary();
 
     private static final Pattern BETWEEN_EN = Pattern.compile(
-        "\\bbetween\\s*[$€]?\\s*(\\d+(?:[.,]\\d{1,2})?)\\s*(?:and|-)\\s*[$€]?\\s*(\\d+(?:[.,]\\d{1,2})?)"
+        "\\bbetween\\s*[$€]?\\s*(\\d+(?:[.,]\\d{1,2})?)\\s*(?:and|-|to)\\s*[$€]?\\s*(\\d+(?:[.,]\\d{1,2})?)"
             + "\\s*(pages|page|faqe|faqet|dollars?|euro)?");
     private static final Pattern BETWEEN_AL = Pattern.compile(
         "\\bmes\\s*[$€]?\\s*(\\d+(?:[.,]\\d{1,2})?)\\s*dhe\\s*[$€]?\\s*(\\d+(?:[.,]\\d{1,2})?)"
@@ -60,13 +60,17 @@ public class SpecParser {
         String author = vocab.findKnownValue(q, authors);
         String titleContains = searchText(q);
         Integer limit = vocab.matchNumber(q);
+        Field projection = matchProjection(q);
 
-        GroupBy groupBy = groupBy(q);
+        GroupBy groupBy = projection != null ? null : groupBy(q);
         Aggregate aggregate;
         Field field;
         OrderBy orderBy = null;
 
-        if (groupBy != null) {
+        if (projection != null) {
+            aggregate = Aggregate.LIST;
+            field = projection;
+        } else if (groupBy != null) {
             Field groupField = fieldForGrouping(q, groupBy);
             aggregate = groupField == null ? Aggregate.GROUP_COUNT : pickAggregateForField(q);
             field = groupField;
@@ -145,6 +149,20 @@ public class SpecParser {
 
     boolean isOwnerRankingPhrase(String question) {
         return vocab.any(Normalizer.normalize(question), Vocabulary.OWNER_RANKING_WORDS);
+    }
+
+    /**
+     * A request for a single column instead of the full book row, e.g. "list me only the authors" or
+     * "vetëm titujt" ("only the titles"). Checked before {@link #groupBy}, since a bare "zhanret"
+     * ("the genres") would otherwise also match {@link Vocabulary#GROUP_BY_GENRE_WORDS} and be routed
+     * to a genre-count breakdown instead of a plain list of genre names.
+     */
+    private Field matchProjection(String q) {
+        if (vocab.any(q, Vocabulary.PROJECTION_AUTHOR_WORDS)) return Field.AUTHOR;
+        if (vocab.any(q, Vocabulary.PROJECTION_TITLE_WORDS)) return Field.TITLE;
+        if (vocab.any(q, Vocabulary.PROJECTION_GENRE_WORDS)) return Field.GENRE;
+        if (vocab.any(q, Vocabulary.PROJECTION_PRICE_WORDS)) return Field.PRICE;
+        return null;
     }
 
     private GroupBy groupBy(String q) {

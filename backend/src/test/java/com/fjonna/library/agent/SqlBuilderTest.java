@@ -122,6 +122,48 @@ class SqlBuilderTest {
         assertThat(evilBuilt.params().get("titlePattern")).isEqualTo("%" + evil.toLowerCase().replace("%", "\\%") + "%");
     }
 
+    // ---- column projection ("only the authors", etc.) -------------------------------------------
+
+    @Test
+    void authorProjectionUsesDistinctAndTheWhitelistedColumn() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, Filters.NONE, null, null, null);
+        BuiltSql built = builder.build(spec, scope, false);
+        assertThat(built.sql()).contains("select distinct b.author as \"Author\"")
+            .contains("order by b.author asc")
+            .doesNotContain("\"Title\"").doesNotContain("\"Owner\"");
+    }
+
+    @Test
+    void genreProjectionUsesDistinctToo() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.GENRE, Filters.NONE, null, null, null);
+        BuiltSql built = builder.build(spec, scope, false);
+        assertThat(built.sql()).contains("select distinct b.genre as \"Genre\"");
+    }
+
+    @Test
+    void titleProjectionDoesNotUseDistinct() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.TITLE, Filters.NONE, null, null, null);
+        BuiltSql built = builder.build(spec, scope, false);
+        assertThat(built.sql()).contains("select b.title as \"Title\"").doesNotContainIgnoringCase("distinct");
+    }
+
+    @Test
+    void priceProjectionExcludesNullPricesAndIsNotDistinct() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.PRICE, Filters.NONE, null, null, null);
+        BuiltSql built = builder.build(spec, scope, false);
+        assertThat(built.sql()).contains("select b.price as \"Price\"").contains("b.price is not null")
+            .doesNotContainIgnoringCase("distinct");
+    }
+
+    @Test
+    void projectionRespectsOwnershipScopeAndGenreFilterAsParameters() {
+        Filters f = filtersWith("fantasy", null, null);
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, f, null, null, null);
+        BuiltSql built = builder.build(spec, scope, false);
+        assertThat(built.sql()).contains("b.user_id = :uid").contains("lower(b.genre) = :genre");
+        assertThat(built.params()).containsEntry("uid", scope).containsEntry("genre", "fantasy");
+    }
+
     @Test
     void fieldAndGroupByEnumsAreTheOnlySourceOfColumnNames() {
         // Every Field/GroupBy enum value must resolve - this fails to compile/throw if a whitelist entry is missing.

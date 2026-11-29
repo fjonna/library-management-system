@@ -166,4 +166,38 @@ class QueryParserTest {
     void countBooksAlbanian() {
         assertThat(parse("Sa libra kam?").intent()).isEqualTo(Intent.COUNT_BOOKS);
     }
+
+    // ---- column projection: no legacy Intent, routed to the generic engine ----------------------
+
+    @Test
+    void listOnlyAuthorsHasNoLegacyIntentAndIsHandledByTheGenericEngine() {
+        assertThat(parse("List me only the authors").intent()).isEqualTo(Intent.UNKNOWN);
+    }
+
+    @Test
+    void listOnlyGenresAlbanianHasNoLegacyIntent() {
+        assertThat(parse("Zhanret").intent()).isEqualTo(Intent.UNKNOWN);
+    }
+
+    // ---- regression: an incidental "book"/"list" word must not silently fall back to LIST_BOOKS --
+
+    @Test
+    void incidentalBookWordDoesNotTriggerListBooks() {
+        assertThat(parse("Do you have any good book recommendations?").intent()).isEqualTo(Intent.UNKNOWN);
+    }
+
+    @Test
+    void incidentalBookWordDoesNotTriggerListBooksAlbanian() {
+        assertThat(parse("A ka ndonjë libër të mirë për fëmijë?").intent()).isEqualTo(Intent.UNKNOWN);
+    }
+
+    @Test
+    void explicitShowMyBooksStillReturnsListBooks() {
+        assertThat(parse("Show my books").intent()).isEqualTo(Intent.LIST_BOOKS);
+    }
+
+    @Test
+    void explicitShowMyBooksStillReturnsListBooksAlbanian() {
+        assertThat(parse("Trego librat e mi").intent()).isEqualTo(Intent.LIST_BOOKS);
+    }
 }

@@ -5,6 +5,7 @@ import com.fjonna.library.agent.QuerySpec.Filters;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -55,6 +56,9 @@ public class SqlBuilder {
 
     private static final int DEFAULT_LIMIT = 50;
 
+    /** Author/genre are many-to-many across books, so a plain column list would repeat; title/price are not. */
+    private static final Set<Field> DISTINCT_PROJECTION_FIELDS = Set.of(Field.AUTHOR, Field.GENRE);
+
     public BuiltSql build(QuerySpec spec, UUID scope, boolean admin) {
         Map<String, Object> params = new LinkedHashMap<>();
         String where = whereClause(spec.filters(), scope, params);
@@ -63,11 +67,34 @@ public class SqlBuilder {
             return buildGrouped(spec, where, params);
         }
         return switch (spec.aggregate()) {
-            case LIST -> buildList(spec, admin, where, params);
+            case LIST -> spec.field() != null
+                ? buildProjection(spec, where, params)
+                : buildList(spec, admin, where, params);
             case COUNT -> buildCount(where, params);
             case SUM, AVG, MIN, MAX -> buildScalarAggregate(spec, where, params);
             case GROUP_COUNT -> throw new IllegalArgumentException("GROUP_COUNT requires a groupBy");
         };
+    }
+
+    /**
+     * A single-column list (e.g. "only the authors") instead of the full book row: {@link #COLUMN}
+     * still provides the only whitelisted column names, and every filter value is still bound as a
+     * parameter via {@link #whereClause} - this only changes the select list and ordering.
+     */
+    private BuiltSql buildProjection(QuerySpec spec, String where, Map<String, Object> params) {
+        Field projection = spec.field();
+        String col = COLUMN.get(projection);
+        String label = FIELD_LABEL.get(projection);
+        boolean distinct = DISTINCT_PROJECTION_FIELDS.contains(projection);
+        String selectExpr = (distinct ? "distinct " : "") + col;
+        String orderSql = distinct ? col + " asc" : col + " asc, b.id";
+        int displayLimit = spec.limit() == null ? DEFAULT_LIMIT : spec.limit();
+        params.put("lim", DEFAULT_LIMIT);
+        String sql = "select " + selectExpr + " as \"" + label + "\""
+            + " from books b join users u on u.id = b.user_id" + where
+            + " and " + col + " is not null"
+            + " order by " + orderSql + " limit :lim";
+        return new BuiltSql(sql, params, displayLimit, -1);
     }
 
     private BuiltSql buildCount(String where, Map<String, Object> params) {

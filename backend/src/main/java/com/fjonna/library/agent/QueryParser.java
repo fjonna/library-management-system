@@ -58,6 +58,12 @@ public class QueryParser {
             return Intent.SEARCH_TITLE;
         }
 
+        if (spec.aggregate() == Aggregate.LIST && spec.field() != null) {
+            // Column projection (e.g. "only the authors") - no legacy Intent for this, the generic
+            // engine (via SqlBuilder/SummaryFormatter) projects and narrates the single column.
+            return Intent.UNKNOWN;
+        }
+
         if (spec.aggregate() == Aggregate.LIST && spec.orderBy() != null) {
             Field f = spec.orderBy().field();
             Direction d = spec.orderBy().direction();

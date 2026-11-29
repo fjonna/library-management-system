@@ -287,4 +287,31 @@ class AgentServiceTest {
         assertThat(result.suggestedQuestions()).isTrue();
         assertThat(result.summary()).isEqualTo("Try one of these questions.");
     }
+
+    @Test
+    void trulyUnrelatedQuestionInAlbanianFallsBackToAlbanianExamplesOnly() {
+        stubUnknownWithSpec(new QuerySpec(Aggregate.LIST, null, QuerySpec.Filters.NONE, null, null, null));
+
+        QueryResult result = service.answer(uid, false, "Si është moti sot?");
+
+        assertThat(result.suggestedQuestions()).isTrue();
+        assertThat(result.summary()).isEqualTo("Provo një nga këto pyetje.");
+        assertThat(result.rows()).isNotEmpty();
+        assertThat(result.rows()).allSatisfy(row -> assertThat(Vocabulary.isAlbanian((String) row.get(0))).isTrue());
+    }
+
+    /** Problem 1 regression: "list me only the authors" must project to the Author column, not dump every book. */
+    @Test
+    void authorProjectionQuestionReturnsOnlyTheAuthorColumn() {
+        stubUnknownWithSpec(new QuerySpec(Aggregate.LIST, Field.AUTHOR, QuerySpec.Filters.NONE, null, null, null));
+        when(repo.run(any())).thenReturn(new Table(List.of("Author"),
+            List.of(List.of("Frank Herbert"), List.of("George Orwell"))));
+
+        QueryResult result = service.answer(uid, false, "List me only the authors");
+
+        assertThat(result.suggestedQuestions()).isFalse();
+        assertThat(result.columns()).isEqualTo(List.of("Author"));
+        assertThat(result.summary()).isEqualTo("2 authors in your library are shown below.");
+        assertThat(result.summary()).doesNotContain("Price").doesNotContain("Genre");
+    }
 }

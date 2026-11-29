@@ -147,6 +147,55 @@ class SummaryFormatterTest {
         assertThat(understood).containsIgnoringCase("average").contains("pages").contains("genre=fantasy");
     }
 
+    // ---- column projection ("only the authors", etc.) -------------------------------------------
+
+    @Test
+    void titleForAuthorProjectionIsPluralFieldName() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, Filters.NONE, null, null, null);
+        assertThat(fmt.title(spec)).isEqualTo("Authors");
+    }
+
+    @Test
+    void titleForGenreProjectionIsPluralFieldName() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.GENRE, Filters.NONE, null, null, null);
+        assertThat(fmt.title(spec)).isEqualTo("Genres");
+    }
+
+    @Test
+    void listSummaryForAuthorProjectionNarratesCountNotOneRow() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, Filters.NONE, null, null, null);
+        Table t = new Table(List.of("Author"), List.of(List.of("Frank Herbert"), List.of("George Orwell")));
+        assertThat(fmt.listSummary(spec, false, false, t))
+            .isEqualTo("2 authors in your library are shown below.");
+    }
+
+    @Test
+    void listSummaryForAuthorProjectionIsSingularForOneResult() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, Filters.NONE, null, null, null);
+        Table t = new Table(List.of("Author"), List.of(List.of("Frank Herbert")));
+        assertThat(fmt.listSummary(spec, false, false, t))
+            .isEqualTo("1 author in your library are shown below.");
+    }
+
+    @Test
+    void listSummaryForGenreProjectionIsBilingual() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.GENRE, Filters.NONE, null, null, null);
+        Table t = new Table(List.of("Genre"), List.of(List.of("Fantasy"), List.of("Sci-Fi"), List.of("History")));
+
+        assertThat(fmt.listSummary(spec, true, false, t))
+            .isEqualTo("3 genres in the whole library are shown below.");
+        assertThat(fmt.listSummary(spec, true, true, t))
+            .isEqualTo("3 zhanre në bibliotekë janë më poshtë.");
+    }
+
+    @Test
+    void listSummaryForAuthorProjectionInAlbanianIsSingularCorrect() {
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, Filters.NONE, null, null, null);
+        Table t = new Table(List.of("Author"), List.of(List.of("Frank Herbert")));
+        assertThat(fmt.listSummary(spec, false, true, t))
+            .isEqualTo("1 autor që ke janë më poshtë.");
+    }
+
     @Test
     void statusLabelIsFriendlyInBothLanguages() {
         assertThat(SummaryFormatter.statusLabel(BookStatus.COMPLETED, false)).isEqualTo("completed");

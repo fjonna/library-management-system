@@ -72,8 +72,13 @@ public class AgentService {
     private List<String> pickExamples(boolean admin, int max) {
         List<String> pool = new ArrayList<>(COMMON_EXAMPLES);
         if (admin) pool.addAll(ADMIN_ONLY_EXAMPLES);
-        Collections.shuffle(pool, RANDOM);
-        return pool.subList(0, Math.min(max, pool.size()));
+        return pickFrom(pool, max);
+    }
+
+    private List<String> pickFrom(List<String> pool, int max) {
+        List<String> copy = new ArrayList<>(pool);
+        Collections.shuffle(copy, RANDOM);
+        return copy.subList(0, Math.min(max, copy.size()));
     }
 
     @Transactional(readOnly = true)
@@ -171,7 +176,7 @@ public class AgentService {
                                        UUID scope, boolean admin, boolean albanian) {
         QuerySpec spec = parser.toSpec(question, genres, authors);
         if (specHelper.isEmpty(spec)) {
-            return unknownResult(admin, question);
+            return unknownResult(admin, question, albanian);
         }
         if (spec.groupBy() == GroupBy.USER && !admin) {
             return adminOnly();
@@ -200,18 +205,26 @@ public class AgentService {
         return new QueryResult(label, understood, title, summary, t.columns(), t.rows(), false);
     }
 
-    /** No spec signal at all: suggest a close example (edit-distance word overlap) when one exists. */
-    private QueryResult unknownResult(boolean admin, String question) {
+    /**
+     * No spec signal at all: say so explicitly, in the question's own language, and suggest a close
+     * example (edit-distance word overlap) when one exists - from that language's examples only, so
+     * an Albanian question is never followed by an all-English suggestion list (or vice versa).
+     */
+    private QueryResult unknownResult(boolean admin, String question, boolean albanian) {
         List<String> pool = new ArrayList<>(COMMON_EXAMPLES);
         if (admin) pool.addAll(ADMIN_ONLY_EXAMPLES);
+        List<String> inLanguage = pool.stream().filter(e -> Vocabulary.isAlbanian(e) == albanian).toList();
+        List<String> candidates = inLanguage.isEmpty() ? pool : inLanguage;
         List<String> qWords = Normalizer.words(Normalizer.normalize(question));
-        List<String> ranked = rankByCloseness(qWords, pool);
+        List<String> ranked = rankByCloseness(qWords, candidates);
         boolean hasMatch = !ranked.isEmpty() && wordOverlap(qWords, ranked.get(0)) >= 2;
         String summary = hasMatch
-            ? "Did you mean: " + ranked.get(0) + "?"
-            : "Try one of these questions.";
-        List<String> picked = hasMatch ? ranked.subList(0, Math.min(3, ranked.size())) : pickExamples(admin, 3);
-        return new QueryResult(Intent.UNKNOWN.name(), "I could not understand that question", "I did not understand that",
+            ? (albanian ? "A kishe dëshiruar të pyesje: " + ranked.get(0) + "?" : "Did you mean: " + ranked.get(0) + "?")
+            : (albanian ? "Provo një nga këto pyetje." : "Try one of these questions.");
+        List<String> picked = hasMatch ? ranked.subList(0, Math.min(3, ranked.size())) : pickFrom(candidates, 3);
+        String understood = albanian ? "Nuk e kuptova këtë pyetje" : "I could not understand that question";
+        String title = albanian ? "Nuk e kuptova" : "I did not understand that";
+        return new QueryResult(Intent.UNKNOWN.name(), understood, title,
             summary, List.of("Example questions"), picked.stream().map(e -> List.<Object>of(e)).toList(), true);
     }
 

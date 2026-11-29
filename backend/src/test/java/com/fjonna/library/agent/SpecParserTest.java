@@ -197,4 +197,104 @@ class SpecParserTest {
         QuerySpec s = parse("Show my sci-fi books");
         assertThat(parser.isEmpty(s)).isFalse();
     }
+
+    // ---- column projection ("only the authors", "list the titles", ...) ------------------------
+
+    @Test
+    void projectionOnlyAuthorsEnglish() {
+        QuerySpec s = parse("List me only the authors");
+        assertThat(s.aggregate()).isEqualTo(Aggregate.LIST);
+        assertThat(s.field()).isEqualTo(Field.AUTHOR);
+        assertThat(s.groupBy()).isNull();
+    }
+
+    @Test
+    void projectionOnlyAuthorsAlbanian() {
+        QuerySpec s = parse("Më trego vetëm autorët");
+        assertThat(s.field()).isEqualTo(Field.AUTHOR);
+    }
+
+    @Test
+    void projectionNamesOfAuthorsAlbanian() {
+        QuerySpec s = parse("Dua emrat e autorëve");
+        assertThat(s.field()).isEqualTo(Field.AUTHOR);
+    }
+
+    @Test
+    void projectionOnlyTitlesEnglish() {
+        QuerySpec s = parse("Just the titles please");
+        assertThat(s.field()).isEqualTo(Field.TITLE);
+    }
+
+    @Test
+    void projectionOnlyTitlesAlbanian() {
+        QuerySpec s = parse("Dua vetëm titujt");
+        assertThat(s.field()).isEqualTo(Field.TITLE);
+    }
+
+    @Test
+    void projectionOnlyGenresEnglish() {
+        QuerySpec s = parse("Only the genres please");
+        assertThat(s.field()).isEqualTo(Field.GENRE);
+        assertThat(s.groupBy()).isNull();
+    }
+
+    @Test
+    void projectionOnlyGenresAlbanian() {
+        QuerySpec s = parse("Zhanret");
+        assertThat(s.field()).isEqualTo(Field.GENRE);
+        assertThat(s.groupBy()).isNull();
+    }
+
+    @Test
+    void projectionOnlyPricesEnglish() {
+        QuerySpec s = parse("Just the prices");
+        assertThat(s.field()).isEqualTo(Field.PRICE);
+    }
+
+    @Test
+    void projectionOnlyPricesAlbanian() {
+        QuerySpec s = parse("Vetëm çmimet");
+        assertThat(s.field()).isEqualTo(Field.PRICE);
+    }
+
+    @Test
+    void projectionCombinesWithGenreFilter() {
+        QuerySpec s = parse("Only the authors of my fantasy books");
+        assertThat(s.field()).isEqualTo(Field.AUTHOR);
+        assertThat(s.filters().genre()).isEqualTo("fantasy");
+    }
+
+    // ---- additional synonyms: oldest, page ranges, "do I have any <genre>" ----------------------
+
+    @Test
+    void oldestBookEnglish() {
+        QuerySpec s = parse("Show my oldest book");
+        assertThat(s.orderBy()).isEqualTo(new QuerySpec.OrderBy(Field.CREATED_AT, QuerySpec.Direction.ASC));
+    }
+
+    @Test
+    void oldestBookAlbanian() {
+        QuerySpec s = parse("Cili është libri më i vjetri?");
+        assertThat(s.orderBy()).isEqualTo(new QuerySpec.OrderBy(Field.CREATED_AT, QuerySpec.Direction.ASC));
+    }
+
+    @Test
+    void pageRangeWithToConnectorEnglish() {
+        QuerySpec s = parse("Show books between 200 to 300 pages");
+        assertThat(s.filters().pagesMin()).isEqualTo(200);
+        assertThat(s.filters().pagesMax()).isEqualTo(300);
+    }
+
+    @Test
+    void doIHaveAnyGenreEnglish() {
+        QuerySpec s = parse("Do I have any sci-fi books?");
+        assertThat(s.filters().genre()).isEqualTo("sci-fi");
+    }
+
+    @Test
+    void doIHaveAnyGenreAlbanian() {
+        QuerySpec s = parse("A kam ndonjë libër sci-fi?");
+        assertThat(s.filters().genre()).isEqualTo("sci-fi");
+    }
 }

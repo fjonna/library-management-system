@@ -211,6 +211,36 @@ class AgentRepositoryTest {
     }
 
     @Test
+    void authorProjectionReturnsDistinctAuthorsOnlyScopedToTheUser() {
+        User me = user("spec-author-projection");
+        User other = user("spec-author-projection-other");
+        book(me, "Dune", "Frank Herbert", "sci-fi", BookStatus.TO_READ, null, null);
+        book(me, "Children of Dune", "Frank Herbert", "sci-fi", BookStatus.TO_READ, null, null);
+        book(me, "1984", "George Orwell", "dystopia", BookStatus.TO_READ, null, null);
+        book(other, "Animal Farm", "George Orwell", "dystopia", BookStatus.TO_READ, null, null);
+
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.AUTHOR, QuerySpec.Filters.NONE, null, null, null);
+        Table t = repo.run(sqlBuilder.build(spec, me.getId(), false));
+
+        assertThat(t.rows()).extracting(row -> row.get(0))
+            .containsExactlyInAnyOrder("Frank Herbert", "George Orwell");
+    }
+
+    @Test
+    void genreProjectionIsDistinctAcrossTheWholeLibraryForAdmin() {
+        User a = user("spec-genre-projection-a");
+        User b = user("spec-genre-projection-b");
+        book(a, "Dune", "Frank Herbert", "sci-fi", BookStatus.TO_READ, null, null);
+        book(b, "1984", "George Orwell", "sci-fi", BookStatus.TO_READ, null, null);
+        book(b, "Emma", "Jane Austen", "romance", BookStatus.TO_READ, null, null);
+
+        QuerySpec spec = new QuerySpec(Aggregate.LIST, Field.GENRE, QuerySpec.Filters.NONE, null, null, null);
+        Table t = repo.run(sqlBuilder.build(spec, null, true));
+
+        assertThat(t.rows()).extracting(row -> row.get(0)).containsExactlyInAnyOrder("sci-fi", "romance");
+    }
+
+    @Test
     void groupByUserCountIncludesUsersWithZeroBooks() {
         User withBooks = user("spec-group-with-books");
         User withoutBooks = user("spec-group-without-books");

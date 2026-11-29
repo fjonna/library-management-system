@@ -37,6 +37,9 @@ public class SummaryFormatter {
     }
 
     public String title(QuerySpec spec) {
+        if (spec.aggregate() == Aggregate.LIST && spec.groupBy() == null && spec.field() != null) {
+            return capitalize(fieldWord(spec.field()) + "s");
+        }
         String base = switch (spec.aggregate()) {
             case COUNT -> "Book count";
             case SUM -> "Total " + fieldWord(spec.field());
@@ -62,11 +65,15 @@ public class SummaryFormatter {
             sb.append("Book count grouped by ").append(groupWord(spec.groupBy()))
                 .append(" (").append(admin ? "library-wide" : "in your books").append(")");
         } else {
-            sb.append(capitalize(aggregateWord(spec.aggregate())));
-            if (spec.field() != null) sb.append(" of ").append(fieldWord(spec.field()));
-            if (spec.orderBy() != null) {
-                sb.append(", ordered by ").append(fieldWord(spec.orderBy().field()))
-                    .append(spec.orderBy().direction() == QuerySpec.Direction.ASC ? " ascending" : " descending");
+            if (spec.aggregate() == Aggregate.LIST && spec.field() != null) {
+                sb.append("List of ").append(fieldWord(spec.field())).append("s");
+            } else {
+                sb.append(capitalize(aggregateWord(spec.aggregate())));
+                if (spec.field() != null) sb.append(" of ").append(fieldWord(spec.field()));
+                if (spec.orderBy() != null) {
+                    sb.append(", ordered by ").append(fieldWord(spec.orderBy().field()))
+                        .append(spec.orderBy().direction() == QuerySpec.Direction.ASC ? " ascending" : " descending");
+                }
             }
             sb.append(" (").append(admin ? "library-wide" : "in your books").append(")");
         }
@@ -218,6 +225,9 @@ public class SummaryFormatter {
     public String listSummary(QuerySpec spec, boolean admin, boolean albanian, Table t) {
         if (t.rows().isEmpty()) return noMatchMessage(spec, admin, albanian);
         String desc = naturalFilters(spec.filters(), albanian);
+        if (spec.field() != null && spec.orderBy() == null) {
+            return projectionSummary(spec.field(), t.rows().size(), admin, albanian, desc);
+        }
         if (spec.orderBy() != null) {
             int titleIdx = t.columns().indexOf("Title");
             int valueIdx = columnIndexForField(t, spec.orderBy().field());
@@ -260,6 +270,38 @@ public class SummaryFormatter {
         String where = admin ? "in the whole library" : "in your library";
         return pluralize(t.rows().size(), "book") + " " + where + (desc.isEmpty() ? "" : " " + desc)
             + " are shown below.";
+    }
+
+    /** "N authors/genres/titles/prices are shown below.", e.g. for "list me only the authors". */
+    private String projectionSummary(Field field, int count, boolean admin, boolean albanian, String desc) {
+        if (albanian) {
+            String who = admin ? "në bibliotekë" : "që ke";
+            String noun = pluralizeAl(count, fieldSingularAl(field), fieldPluralAl(field));
+            return noun + " " + who + (desc.isEmpty() ? "" : " " + desc) + " janë më poshtë.";
+        }
+        String where = admin ? "in the whole library" : "in your library";
+        String noun = pluralize(count, fieldWord(field));
+        return noun + " " + where + (desc.isEmpty() ? "" : " " + desc) + " are shown below.";
+    }
+
+    private static String fieldSingularAl(Field field) {
+        return switch (field) {
+            case AUTHOR -> "autor";
+            case GENRE -> "zhanër";
+            case TITLE -> "titull";
+            case PRICE -> "çmim";
+            default -> fieldWordAl(field);
+        };
+    }
+
+    private static String fieldPluralAl(Field field) {
+        return switch (field) {
+            case AUTHOR -> "autorë";
+            case GENRE -> "zhanre";
+            case TITLE -> "tituj";
+            case PRICE -> "çmime";
+            default -> fieldWordAl(field);
+        };
     }
 
     /** Friendly label for a status, e.g. "completed" / "duke i lexuar" - never the raw enum name. */

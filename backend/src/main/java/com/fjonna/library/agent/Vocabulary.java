@@ -36,6 +36,9 @@ public class Vocabulary {
         new MinMaxRule(List.of(
             "longest", "most pages", "thickest", "me i gjati", "me e gjate", "me shume faqe", "faqe me shume"),
             Aggregate.MAX, Field.PAGES),
+        new MinMaxRule(List.of(
+            "oldest", "first added", "earliest added", "me te vjetrit", "me i vjetri", "me e vjetra"),
+            Aggregate.MIN, Field.CREATED_AT),
         new MinMaxRule(List.of("lowest", "least", "minimum", "me pak", "me i liri"), Aggregate.MIN, Field.PRICE),
         new MinMaxRule(List.of("highest", "maximum", "me shume"), Aggregate.MAX, Field.PRICE)
     );
@@ -75,9 +78,34 @@ public class Vocabulary {
         "completed", "finished", "already read", "have read", "read already",
         "lexuar", "perfunduar", "kam lexuar", "i lexuar");
 
-    /** Generic "show me books" catch-all: present -> LIST_BOOKS, absent (and nothing else matched) -> UNKNOWN. */
+    /**
+     * Explicit "show/list my books" style request - the only generic catch-all for LIST_BOOKS.
+     * Requires a genuine book-listing phrase, not just the stray presence of a single word like
+     * "book" or "list" inside an otherwise-unrecognized sentence - that used to cause unrelated
+     * questions (e.g. "I love reading books") to silently return the full book list with a
+     * misleading summary instead of the "I did not understand" fallback. Absent, and nothing else
+     * matched -> UNKNOWN, which routes to the generic engine and finally to that fallback.
+     */
     static final List<String> GENERIC_BOOK_WORDS = List.of(
-        "book", "list", "libra", "liber", "libri", "tregoni", "trego", "shfaq");
+        "show my books", "show me my books", "show books", "show me books",
+        "list my books", "list books", "all my books", "all books",
+        "what books do i have", "which books do i have", "my books",
+        "librat e mi", "librat e mia", "te gjithe librat",
+        "trego librat e mi", "tregoni librat e mia", "shfaq librat e mi", "cilat jane librat e mi");
+
+    // ---- column projection cues ("only the authors", "list the titles", "zhanret", etc.) ------------
+    static final List<String> PROJECTION_AUTHOR_WORDS = List.of(
+        "only the authors", "only authors", "just the authors", "just authors",
+        "list the authors", "list authors", "vetem autoret", "emrat e autoreve");
+    static final List<String> PROJECTION_TITLE_WORDS = List.of(
+        "only the titles", "only titles", "just the titles", "just titles",
+        "list the titles", "list titles", "vetem titujt");
+    static final List<String> PROJECTION_GENRE_WORDS = List.of(
+        "only the genres", "only genres", "just the genres", "just genres",
+        "list the genres", "list genres", "zhanret");
+    static final List<String> PROJECTION_PRICE_WORDS = List.of(
+        "only the prices", "only prices", "just the prices", "just prices",
+        "list the prices", "list prices", "vetem cmimet");
 
     // ---- search markers ---------------------------------------------------------------------------
     static final List<String> SEARCH_MARKERS = List.of(
