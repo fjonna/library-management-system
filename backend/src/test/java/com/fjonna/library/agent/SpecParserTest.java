@@ -297,4 +297,32 @@ class SpecParserTest {
         QuerySpec s = parse("A kam ndonjë libër sci-fi?");
         assertThat(s.filters().genre()).isEqualTo("sci-fi");
     }
+
+    // ---- isPersonalQuestion: first-person possessive/pronoun -> own scope even for an admin ------
+
+    @Test
+    void personalQuestionDetectsEnglishPossessives() {
+        assertThat(parser.isPersonalQuestion("Show my books")).isTrue();
+        assertThat(parser.isPersonalQuestion("Are these books mine?")).isTrue();
+        assertThat(parser.isPersonalQuestion("How many books do I have?")).isTrue();
+        assertThat(parser.isPersonalQuestion("How many books do I own?")).isTrue();
+    }
+
+    @Test
+    void personalQuestionDetectsAlbanianPossessives() {
+        assertThat(parser.isPersonalQuestion("Sa libra kam?")).isTrue();
+        assertThat(parser.isPersonalQuestion("Sa libra kam unë?")).isTrue();
+        assertThat(parser.isPersonalQuestion("Libri është i imi")).isTrue();
+        assertThat(parser.isPersonalQuestion("Këto janë të miat")).isTrue();
+        assertThat(parser.isPersonalQuestion("Trego librat e mi")).isTrue();
+        assertThat(parser.isPersonalQuestion("Sa libra kam lexuar?")).isTrue();
+    }
+
+    @Test
+    void personalQuestionIsFalseForGlobalOrAdminOnlyWording() {
+        assertThat(parser.isPersonalQuestion("How many books are there?")).isFalse();
+        assertThat(parser.isPersonalQuestion("Who owns the most books?")).isFalse();
+        assertThat(parser.isPersonalQuestion("Sa libra janë në bibliotekë?")).isFalse();
+        assertThat(parser.isPersonalQuestion("Kush ka më shumë libra?")).isFalse();
+    }
 }

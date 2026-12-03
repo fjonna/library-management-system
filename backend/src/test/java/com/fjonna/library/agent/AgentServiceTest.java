@@ -160,6 +160,96 @@ class AgentServiceTest {
         assertThat(result.summary()).isEqualTo("Nuk ke asnjë libër të përfunduar.");
     }
 
+    // ==================================================================================
+    // An admin's personal questions ("my", "kam", ...) are scoped to their own books, not
+    // the whole library - see SpecParser#isPersonalQuestion / AgentService#answer.
+    // ==================================================================================
+
+    @Test
+    void adminAskingHowManyBooksDoIHaveGetsOwnCountNotGlobal() {
+        stubParse(Intent.COUNT_BOOKS);
+        when(repo.count(any())).thenReturn(new Table(List.of("Books"), List.of(List.of(2L))));
+
+        QueryResult result = service.answer(uid, true, "How many books do I have?");
+
+        assertThat(result.summary()).isEqualTo("You have 2 books.");
+        assertThat(result.summary()).doesNotContain("in the library");
+    }
+
+    @Test
+    void adminAskingSaLibraKamGetsOwnCountInAlbanian() {
+        stubParse(Intent.COUNT_BOOKS);
+        when(repo.count(any())).thenReturn(new Table(List.of("Books"), List.of(List.of(2L))));
+
+        QueryResult result = service.answer(uid, true, "Sa libra kam?");
+
+        assertThat(result.summary()).isEqualTo("Ke 2 libra.");
+        assertThat(result.summary()).doesNotContain("bibliotekë");
+    }
+
+    @Test
+    void adminAskingHowManyBooksWithNoPersonalPronounStillGetsTheGlobalCount() {
+        stubParse(Intent.COUNT_BOOKS);
+        when(repo.count(any())).thenReturn(new Table(List.of("Books"), List.of(List.of(92L))));
+
+        QueryResult result = service.answer(uid, true, "How many books are there?");
+
+        assertThat(result.summary()).isEqualTo("There are 92 books in the library.");
+    }
+
+    @Test
+    void adminAskingSaLibraJaneGlobalQuestionInAlbanianStillGetsTheGlobalCount() {
+        stubParse(Intent.COUNT_BOOKS);
+        when(repo.count(any())).thenReturn(new Table(List.of("Books"), List.of(List.of(92L))));
+
+        QueryResult result = service.answer(uid, true, "Sa libra janë në bibliotekë?");
+
+        assertThat(result.summary()).isEqualTo("Ka 92 libra në bibliotekë.");
+    }
+
+    @Test
+    void normalUserAskingHowManyBooksDoIHaveIsUnchanged() {
+        stubParse(Intent.COUNT_BOOKS);
+        when(repo.count(any())).thenReturn(new Table(List.of("Books"), List.of(List.of(5L))));
+
+        QueryResult result = service.answer(uid, false, "How many books do I have?");
+
+        assertThat(result.summary()).isEqualTo("You have 5 books.");
+    }
+
+    @Test
+    void adminPersonalPronounAlsoScopesARankedListQuestion() {
+        stubParse(Intent.CHEAPEST);
+        when(repo.books(any(), eq(false), eq(Sort.PRICE_ASC), anyInt()))
+            .thenReturn(new Table(List.of("Title"), List.of(List.of("Dune"))));
+
+        QueryResult result = service.answer(uid, true, "Show my cheapest 3 books");
+
+        assertThat(result.summary()).isEqualTo("Your 1 cheapest book are shown below.");
+    }
+
+    @Test
+    void adminOnlyQuestionStaysGlobalRegardlessOfPersonalDetection() {
+        stubParse(Intent.MOST_BOOKS_OWNER);
+        when(repo.topOwners(anyInt()))
+            .thenReturn(new Table(List.of("User", "Books"), List.of(List.of("alice", 5L))));
+
+        QueryResult result = service.answer(uid, true, "Who owns the most books?");
+
+        assertThat(result.suggestedQuestions()).isFalse();
+        assertThat(result.summary()).isEqualTo("alice owns the most books (5).");
+    }
+
+    @Test
+    void normalUserAskingAdminOnlyQuestionStillGetsTheRefusal() {
+        stubParse(Intent.MOST_BOOKS_OWNER);
+
+        QueryResult result = service.answer(uid, false, "Who owns the most books?");
+
+        assertThat(result.suggestedQuestions()).isTrue();
+        assertThat(result.summary()).contains("only admins can see that");
+    }
+
     @Test
     void mostBooksOwnerNamesBothOwnersOnATieInEnglish() {
         stubParse(Intent.MOST_BOOKS_OWNER);

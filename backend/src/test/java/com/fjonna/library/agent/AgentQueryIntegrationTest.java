@@ -84,6 +84,36 @@ class AgentQueryIntegrationTest {
     }
 
     @Test
+    void adminAskingHowManyBooksDoIHaveGetsOwnCountNotGlobal() throws Exception {
+        RequestPostProcessor admin = TestJwt.admin(UUID.randomUUID(), "root-personal", "root-personal@example.com");
+        RequestPostProcessor otherUser = newUser("dave");
+        createBook(admin, "Dune", "Frank Herbert", "40.00");
+        createBook(otherUser, "1984", "George Orwell", "10.00");
+        createBook(otherUser, "Foundation", "Isaac Asimov", "12.00");
+
+        mockMvc.perform(ask(admin, "How many books do I have?"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.intent").value("COUNT_BOOKS"))
+            .andExpect(jsonPath("$.rows[0][0]").value(1))
+            .andExpect(jsonPath("$.summary").value("You have 1 book."));
+    }
+
+    @Test
+    void adminAskingHowManyBooksWithNoPersonalWordingStillGetsTheGlobalCount() throws Exception {
+        RequestPostProcessor admin = TestJwt.admin(UUID.randomUUID(), "root-global", "root-global@example.com");
+        RequestPostProcessor otherUser = newUser("erin");
+        createBook(admin, "Dune", "Frank Herbert", "40.00");
+        createBook(otherUser, "1984", "George Orwell", "10.00");
+
+        mockMvc.perform(ask(admin, "How many books are there?"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.intent").value("COUNT_BOOKS"))
+            .andExpect(jsonPath("$.rows[0][0]").value(2))
+            .andExpect(jsonPath("$.summary")
+                .value(org.hamcrest.Matchers.containsString("in the library")));
+    }
+
+    @Test
     void blankQuestionReturns400WithConsistentBody() throws Exception {
         RequestPostProcessor user = newUser("carol");
 

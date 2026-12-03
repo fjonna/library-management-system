@@ -91,6 +91,16 @@ public class Vocabulary {
     static final List<String> POPULAR_WORDS = List.of(
         "popular", "common", "bestsell", "popullor", "popullarizuar", "me i njohur", "me i shitur", "me i lexuar");
 
+    /**
+     * First-person possessive/pronoun: present -> scope to the asker's own books even when they're
+     * an admin (see {@link SpecParser#isPersonalQuestion}). Never a signal for ownership-ranking or
+     * other cross-user admin-only questions - "who owns the most books" has no personal pronoun in
+     * either language, so it is unaffected.
+     */
+    static final List<String> PERSONAL_PRONOUN_WORDS = List.of(
+        "my", "mine", "i have", "i own",
+        "kam", "kam une", "i imi", "e mia", "te miat", "librat e mi", "librat e mia", "kam lexuar");
+
     // ---- status cues ----------------------------------------------------------------------------
     static final List<String> TO_READ_WORDS = List.of(
         "to read", "to-read", "unread", "not read", "want to read", "wishlist", "backlog",

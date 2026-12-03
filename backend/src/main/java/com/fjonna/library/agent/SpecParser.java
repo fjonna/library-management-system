@@ -152,6 +152,15 @@ public class SpecParser {
     }
 
     /**
+     * True for a first-person possessive/pronoun ("my", "i have", "kam", "librat e mi", ...) -
+     * used by {@link AgentService} to scope a question to the asker's own books even when they are
+     * an admin (who would otherwise see library-wide data by default).
+     */
+    boolean isPersonalQuestion(String question) {
+        return vocab.any(Normalizer.normalize(question), Vocabulary.PERSONAL_PRONOUN_WORDS);
+    }
+
+    /**
      * A request for a single column instead of the full book row, e.g. "list me only the authors" or
      * "vetëm titujt" ("only the titles"). Checked before {@link #groupBy}, since a bare "zhanret"
      * ("the genres") would otherwise also match {@link Vocabulary#GROUP_BY_GENRE_WORDS} and be routed
