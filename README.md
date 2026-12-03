@@ -188,6 +188,14 @@ docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build
 
 **Making someone an admin:** create an account in the app, then in the Keycloak console go to realm `library` → Users → the user → Role mapping → assign the realm role `ADMIN`.
 
+**Demo data:** `scripts/seed-demo-data.sql` inserts 12 fake users (`@example.com` emails, no Keycloak account - they can't log in) with a realistic, varied spread of books, so the Ask agent, Insights, Recommendations and the Admin page have something to show. Safe to run more than once. From the project root, using the app's own database user:
+
+```bash
+docker compose exec -T db psql -U library -d library_db < scripts/seed-demo-data.sql
+```
+
+Remove it again with `scripts/remove-demo-data.sql` the same way (books go with it via `ON DELETE CASCADE`).
+
 **Stop it:** `docker compose -f docker-compose.yml -f docker-compose.app.yml down` (add `-v` to wipe the database too).
 
 ### Dev mode
