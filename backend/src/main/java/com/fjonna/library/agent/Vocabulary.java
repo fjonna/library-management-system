@@ -65,6 +65,18 @@ public class Vocabulary {
         new MinMaxRule(List.of("highest", "maximum", "me shume"), Aggregate.MAX, Field.PRICE)
     );
 
+    /**
+     * A request for a book recommendation (as opposed to a query over the user's own books) - routed
+     * to {@link com.fjonna.library.recommendation.RecommendationService} instead of the SQL engine.
+     * Single-word entries ("recommend", "sugjer") rely on the prefix/stem rule in
+     * {@link #matchesKeyword} to also cover "recommends"/"recommendation"/"sugjero"/"sugjeruar", etc.
+     */
+    static final List<String> RECOMMEND_WORDS = List.of(
+        "recommend", "suggest", "what should i read", "what should i read next",
+        "something to read", "any book to read", "what to read next",
+        "rekomand", "sugjer", "cfare te lexoj", "cfare lexoj",
+        "ndonje liber per lexuar", "ndonje liber per te lexuar");
+
     static final List<String> RECENT_WORDS = List.of(
         "recent", "latest", "newest", "new", "fresh", "just added", "recently added",
         "librat e fundit", "me te fundit", "se fundmi", "libra te rinj", "sapo shtuar", "te rejat");

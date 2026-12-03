@@ -181,9 +181,14 @@ class QueryParserTest {
 
     // ---- regression: an incidental "book"/"list" word must not silently fall back to LIST_BOOKS --
 
+    /**
+     * This used to fall through to UNKNOWN (an incidental "book" word must not silently trigger
+     * LIST_BOOKS). It is now recognized as a genuine recommendation request - see the RECOMMEND
+     * section below.
+     */
     @Test
     void incidentalBookWordDoesNotTriggerListBooks() {
-        assertThat(parse("Do you have any good book recommendations?").intent()).isEqualTo(Intent.UNKNOWN);
+        assertThat(parse("Do you have any good book recommendations?").intent()).isEqualTo(Intent.RECOMMEND);
     }
 
     @Test
@@ -491,5 +496,74 @@ class QueryParserTest {
         // AgentServiceTest#ambiguousQuestionMatchingTwoIntentsOffersBothAsOptions.
         Intent intent = parse("Show my cheapest and longest books").intent();
         assertThat(intent).isIn(Intent.CHEAPEST, Intent.LONGEST);
+    }
+
+    // ---- RECOMMEND ------------------------------------------------------------------------------
+
+    @Test
+    void recommendPlainEnglish() {
+        assertThat(parse("Recommend me a book").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendWhatShouldIReadEnglish() {
+        assertThat(parse("What should I read next?").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendSuggestSynonymEnglish() {
+        assertThat(parse("Can you suggest a good book for me").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendTypoEnglish() {
+        assertThat(parse("Recomend me a book to read").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendMeRekomandoAlbanian() {
+        assertThat(parse("Më rekomando një libër").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendMeSugjeroAlbanian() {
+        assertThat(parse("Më sugjero një libër për të lexuar").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendCfareTeLexojAlbanian() {
+        assertThat(parse("Çfarë të lexoj tani?").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendNdonjeLiberPerTeLexuarAlbanian() {
+        assertThat(parse("Ka ndonjë libër për të lexuar?").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendTypoAlbanian() {
+        assertThat(parse("Rekomando nje liber").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    @Test
+    void recommendInflectedFormAlbanian() {
+        assertThat(parse("Cfare librash te rekomanduar ka?").intent()).isEqualTo(Intent.RECOMMEND);
+    }
+
+    // ---- RECOMMEND must not hijack existing, unrelated intents ----------------------------------
+
+    @Test
+    void recommendDoesNotHijackCheapestQuestion() {
+        assertThat(parse("Show me my cheapest books").intent()).isEqualTo(Intent.CHEAPEST);
+    }
+
+    @Test
+    void recommendDoesNotHijackTopAuthorQuestion() {
+        assertThat(parse("Which author has the most books?").intent()).isEqualTo(Intent.TOP_AUTHOR);
+    }
+
+    @Test
+    void recommendDoesNotHijackCountQuestionAlbanian() {
+        assertThat(parse("Sa libra kam?").intent()).isEqualTo(Intent.COUNT_BOOKS);
     }
 }

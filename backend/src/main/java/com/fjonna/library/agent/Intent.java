@@ -16,5 +16,6 @@ public enum Intent {
     TOP_AUTHOR,
     RECENT_BOOKS,
     SEARCH_TITLE,
+    RECOMMEND,
     UNKNOWN
 }

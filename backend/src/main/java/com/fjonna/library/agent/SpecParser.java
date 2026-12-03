@@ -122,6 +122,11 @@ public class SpecParser {
             && spec.orderBy() == null && spec.limit() == null && spec.filters().isEmpty();
     }
 
+    /** A request for a book recommendation (e.g. "recommend me a book", "çfarë të lexoj"), not a query over the user's own books. */
+    boolean isRecommendQuestion(String question) {
+        return vocab.any(Normalizer.normalize(question), Vocabulary.RECOMMEND_WORDS);
+    }
+
     /** Also used by {@link QueryParser} to recognize "which is the most popular book" independent of the spec. */
     boolean isPopularQuestion(String question) {
         return vocab.any(Normalizer.normalize(question), Vocabulary.POPULAR_WORDS);

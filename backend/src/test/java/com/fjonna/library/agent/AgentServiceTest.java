@@ -5,12 +5,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fjonna.library.agent.AgentRepository.Sort;
 import com.fjonna.library.agent.AgentRepository.Table;
 import com.fjonna.library.agent.QueryParser.Parsed;
 import com.fjonna.library.book.BookStatus;
+import com.fjonna.library.recommendation.RecommendationItem;
+import com.fjonna.library.recommendation.RecommendationService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +24,8 @@ class AgentServiceTest {
 
     private final QueryParser parser = mock(QueryParser.class);
     private final AgentRepository repo = mock(AgentRepository.class);
-    private final AgentService service = new AgentService(parser, repo);
+    private final RecommendationService recommendationService = mock(RecommendationService.class);
+    private final AgentService service = new AgentService(parser, repo, recommendationService);
     private final UUID uid = UUID.randomUUID();
 
     private void stubParse(Intent intent) {
@@ -433,5 +437,61 @@ class AgentServiceTest {
         assertThat(result.columns()).isEqualTo(List.of("Author"));
         assertThat(result.summary()).isEqualTo("2 authors in your library are shown below.");
         assertThat(result.summary()).doesNotContain("Price").doesNotContain("Genre");
+    }
+
+    // ==================================================================================
+    // RECOMMEND: delegates to RecommendationService for the asking user's own history -
+    // never admin-global, even when the asker is an admin.
+    // ==================================================================================
+
+    @Test
+    void recommendQuestionReturnsRecommendationServiceResults() {
+        stubParse(Intent.RECOMMEND);
+        when(recommendationService.recommend(uid)).thenReturn(List.of(
+            new RecommendationItem("Dune", "Frank Herbert", "Sci-Fi", "Because you read a lot of Sci-Fi"),
+            new RecommendationItem("Mistborn", "Brandon Sanderson", "Fantasy", "Popular in the library")));
+
+        QueryResult result = service.answer(uid, false, "Recommend me a book");
+
+        assertThat(result.columns()).isEqualTo(List.of("Title", "Author", "Genre"));
+        assertThat(result.rows()).containsExactly(
+            List.of("Dune", "Frank Herbert", "Sci-Fi"),
+            List.of("Mistborn", "Brandon Sanderson", "Fantasy"));
+        assertThat(result.summary()).contains("Recommended");
+        assertThat(result.suggestedQuestions()).isFalse();
+    }
+
+    @Test
+    void recommendQuestionInAlbanianUsesAlbanianWording() {
+        stubParse(Intent.RECOMMEND);
+        when(recommendationService.recommend(uid)).thenReturn(List.of(
+            new RecommendationItem("Dune", "Frank Herbert", "Sci-Fi", "Popular in the library")));
+
+        QueryResult result = service.answer(uid, false, "Çfarë të lexoj tani?");
+
+        assertThat(result.rows()).containsExactly(List.of("Dune", "Frank Herbert", "Sci-Fi"));
+        assertThat(result.summary()).contains("pëlqejnë");
+    }
+
+    @Test
+    void recommendQuestionWithNoRecommendationsRepliesPolitelyAndPointsToRecommendedPage() {
+        stubParse(Intent.RECOMMEND);
+        when(recommendationService.recommend(uid)).thenReturn(List.of());
+
+        QueryResult result = service.answer(uid, false, "What should I read next?");
+
+        assertThat(result.rows()).isEmpty();
+        assertThat(result.summary()).contains("Recommended");
+        assertThat(result.summary()).doesNotContainIgnoringCase("null");
+    }
+
+    @Test
+    void recommendQuestionUsesTheAskingUserEvenWhenTheyAreAnAdmin() {
+        stubParse(Intent.RECOMMEND);
+        when(recommendationService.recommend(uid)).thenReturn(List.of());
+
+        service.answer(uid, true, "Suggest a book for me");
+
+        verify(recommendationService).recommend(uid);
     }
 }

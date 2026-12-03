@@ -5,6 +5,8 @@ import com.fjonna.library.agent.AgentRepository.Sort;
 import com.fjonna.library.agent.AgentRepository.Table;
 import com.fjonna.library.agent.QueryParser.Parsed;
 import com.fjonna.library.book.BookStatus;
+import com.fjonna.library.recommendation.RecommendationItem;
+import com.fjonna.library.recommendation.RecommendationService;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -44,7 +46,9 @@ public class AgentService {
         "Cilat janë librat më të shtrenjtë?",
         "Sa libra kam?",
         "Librat më të fundit",
-        "Kërko librin me titullin Dune");
+        "Kërko librin me titullin Dune",
+        "Recommend me a book",
+        "Çfarë të lexoj tani?");
 
     /** Only shown to admins: these rank or list information about other users. */
     public static final List<String> ADMIN_ONLY_EXAMPLES = List.of(
@@ -54,6 +58,7 @@ public class AgentService {
 
     private final QueryParser parser;
     private final AgentRepository repo;
+    private final RecommendationService recommendationService;
 
     /** Pure helpers for the generic (slot-based) engine used once the legacy intent lookup says UNKNOWN. */
     private final SpecParser specHelper = new SpecParser();
@@ -166,6 +171,7 @@ public class AgentService {
                 Table t = repo.searchTitle(f, global, p.searchText(), MAX_ROWS);
                 yield result(p, understood, "Search results", t, searchTitleSentence(t, p, global, albanian));
             }
+            case RECOMMEND -> recommend(understood, userId, albanian);
             case UNKNOWN -> handleUnknown(question, genres, authors, scope, admin, global, albanian);
         };
     }
@@ -338,6 +344,33 @@ public class AgentService {
         }
         return new QueryResult(Intent.MOST_POPULAR_BOOK.name(), understood, "Most popular books",
             summary, t.columns(), t.rows(), false);
+    }
+
+    /**
+     * A request for a book recommendation (e.g. "recommend me a book", "çfarë të lexoj") - delegates
+     * to {@link RecommendationService} for the asking user's own history, never admin-global, since a
+     * recommendation is inherently personal regardless of who is asking.
+     */
+    private QueryResult recommend(String understood, UUID userId, boolean albanian) {
+        List<RecommendationItem> items = recommendationService.recommend(userId);
+        String title = albanian ? "Rekomandime librash" : "Book recommendations";
+        List<String> columns = List.of("Title", "Author", "Genre");
+        List<List<Object>> rows = items.stream()
+            .map(r -> List.<Object>of(r.title(), r.author(), r.genre()))
+            .toList();
+        return new QueryResult(Intent.RECOMMEND.name(), understood, title, recommendSentence(items, albanian),
+            columns, rows, false);
+    }
+
+    private String recommendSentence(List<RecommendationItem> items, boolean albanian) {
+        if (items.isEmpty()) {
+            return albanian
+                ? "Nuk kemi ende rekomandime për ty - shto disa libra dhe shiko faqen Recommended për më shumë."
+                : "We don't have any recommendations for you yet - add a few books and check the Recommended page for more.";
+        }
+        return albanian
+            ? "Këtu janë disa libra që mund të të pëlqejnë - shiko faqen Recommended për më shumë detaje."
+            : "Here are some books you might like - see the Recommended page for more detail.";
     }
 
     /** A regular user asked a question that ranks/lists other users (admin-only). */
@@ -582,9 +615,10 @@ public class AgentService {
             case TOP_AUTHOR -> "The author with the most books";
             case RECENT_BOOKS -> "The most recently added books";
             case SEARCH_TITLE -> "Books with a title matching \"" + p.searchText() + "\"";
+            case RECOMMEND -> "Book recommendations for you";
             case UNKNOWN -> "I could not understand that question";
         };
-        if (p.intent() == Intent.UNKNOWN) return sentence;
+        if (p.intent() == Intent.UNKNOWN || p.intent() == Intent.RECOMMEND) return sentence;
         StringBuilder sb = new StringBuilder(sentence)
             .append(" (").append(global ? "library-wide" : "in your books").append(")");
         if (p.genre() != null) sb.append(", genre=").append(p.genre());

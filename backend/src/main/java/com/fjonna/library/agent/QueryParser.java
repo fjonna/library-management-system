@@ -39,6 +39,9 @@ public class QueryParser {
     }
 
     private Intent deriveIntent(String question, QuerySpec spec) {
+        if (specParser.isRecommendQuestion(question)) {
+            return Intent.RECOMMEND;
+        }
         if (specParser.isPopularGenreQuestion(question)) {
             return Intent.MOST_POPULAR_GENRE;
         }
