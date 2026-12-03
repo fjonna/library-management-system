@@ -2,115 +2,168 @@
 
 [![CI](https://github.com/fjonna/library-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/fjonna/library-management-system/actions/workflows/ci.yml)
 
-A small full-stack app for keeping track of the books you own and read. Users manage their own books, admins see everything, and there's a "Ask the library" box where you type a question in plain English or Albanian and get a table back.
+A full-stack app for tracking the books you own and read. Users manage their own books; admins see every book and every user. A rule-based "Ask the library" agent answers questions about your books in English or Albanian, and the app also generates book recommendations and reading insights. Built with Spring Boot, React, Keycloak and PostgreSQL, deployed with Docker Compose.
 
-[**Live demo →**](https://fjonna-library.duckdns.org)
+Live demo: [fjonna-library.duckdns.org](https://fjonna-library.duckdns.org)
 
-Built with Spring Boot, React, Keycloak, PostgreSQL and Docker Compose. Running on a single AWS EC2 instance.
+## Requirements coverage
 
-## Try it
+| Requirement | Where it's implemented |
+|---|---|
+| User (name, email, password) | `users` table / `User` entity: id, username, email, first name, last name. The password is never stored here - it lives only in Keycloak. `UserService.syncFromJwt` mirrors the profile fields from the ID token into `users` on every login, so the local row is a profile mirror, not an account store. |
+| Book (title, author, genre, reading status, user id) | `books` table / `Book` entity: `title`, `author`, `genre`, `status` (`TO_READ` / `READING` / `COMPLETED`), `user_id`, plus `price`, `pages`, `isbn`. |
+| One-to-many (user to books) | `books.user_id` references `users.id` with `ON DELETE CASCADE` (`V1__create_users_and_books.sql`); `Book.user` is a JPA `@ManyToOne`. |
+| Registration / login | Entirely through Keycloak, Authorization Code flow with PKCE: `keycloak.register()` / `keycloak.login()` in `frontend/src/pages/LandingPage.tsx`. The backend only ever sees a signed JWT (`SecurityConfig`), never a password. |
+| Listing books, by logged-in user or admin | `GET /api/books` scopes to the caller's own `user_id` (`BookController`). `GET /api/admin/books` (admin only) returns every book with its owner (`AdminController`). |
+| Create / edit / delete | `POST`/`PUT`/`DELETE /api/books` for your own books; `PUT`/`DELETE /api/admin/books/{id}` for an admin on any book. |
+| Admin dashboard (books + users) | `GET /api/admin/books`, `GET /api/admin/users`, `DELETE /api/admin/users/{id}` (`AdminController`), rendered by `AdminPage.tsx`. |
+| Bonus: tests | 311 backend tests as of this writing, unit and Testcontainers integration - `./mvnw test`. |
+| Bonus: deployment | Live on an AWS EC2 instance over HTTPS - see "Deployment". |
+| Bonus: Docker / Compose | Four services (`db`, `keycloak`, `backend`, `nginx`) across four layered Compose files - see "Architecture" and "Deployment". |
+| AI: Query Agent (the three example questions) | `AgentService` / `AgentController`, `POST /api/agent/query`. `GET /api/agent/examples` ships more than three ready-made example questions as clickable chips - 6 for a user, 8 for an admin, picked at random each time - see "AI Query Agent". |
+| AI: Recommendations | `RecommendationService` / `RecommendationController`, `GET /api/recommendations`. |
+| AI: Insights | `InsightService` / `InsightController`, `GET /api/insights`, `POST /api/insights/summary`. |
 
-1. Open the [live demo](https://fjonna-library.duckdns.org) and click **Create account**.
-2. Add a few books in **My books**.
-3. Go to **Ask the library** and click an example question, or type your own.
-4. Look at **Recommended** and **Insights**.
-
-## What it does
-
-- **Accounts:** sign up and log in through Keycloak.
-- **Books:** each user adds, edits and deletes their own books (title, author, genre, status, price, pages, ISBN). Status is to read, reading or completed.
-- **Admin:** admins see every book (with its owner) and every user, can delete books and permanently delete users (including their Keycloak login account), and can open any user's insights. An admin can't delete their own account.
-- **Ask the library:** a natural-language query agent. Users only get answers about their own books.
-- **Recommended:** suggestions based on what you already own and what similar readers own.
-- **Insights:** quick stats and a few generated sentences about your reading habits.
-
-## How it fits together
+## Architecture
 
 ```mermaid
 flowchart LR
     Browser["Browser"]
 
     subgraph edge[" "]
-        Nginx["nginx<br/>ports 80 / 443<br/>only public entry"]
+        Nginx["nginx<br/>:80 / :443<br/>only public entry"]
     end
 
     subgraph internal["Docker network: internal"]
         React["React app<br/>(static files)"]
-        Backend["Spring Boot API"]
-        Keycloak["Keycloak"]
-        Postgres["PostgreSQL"]
+        Backend["Spring Boot<br/>/api/*"]
+        Keycloak["Keycloak<br/>/auth/*"]
+        Postgres["PostgreSQL<br/>library_db + keycloak_db"]
     end
 
     Browser -->|HTTPS| Nginx
     Nginx --> React
-    Nginx -->|"/api/*"| Backend
-    Nginx -->|"/auth/*"| Keycloak
+    Nginx -->|/api/*| Backend
+    Nginx -->|/auth/*| Keycloak
     Backend --> Postgres
     Keycloak --> Postgres
 ```
 
-Everything runs as four containers (plus nginx in front) defined in Docker Compose:
+- **nginx**: the only service reachable from the internet. Terminates TLS (in production), serves the built React files, and reverse-proxies `/api/` to the backend and `/auth/` to Keycloak. Because the UI, the API and the login pages all sit under one domain, the browser never makes a cross-origin request.
+- **React**: a Vite single-page app. `npm run build` produces static files, built inside the nginx image (`nginx/Dockerfile`) and served directly by nginx.
+- **Spring Boot**: the REST API. Holds the business logic (books, admin, the query agent, recommendations, insights) and talks to PostgreSQL. It validates the bearer JWT against Keycloak's public keys on every request; it never receives a password.
+- **Keycloak**: handles registration, login, sessions, tokens and roles (`USER`, `ADMIN`). Used instead of hand-rolled auth because password storage, session handling and brute-force protection are easy to get wrong and Keycloak already implements them.
+- **PostgreSQL**: one instance, two databases (`library_db`, `keycloak_db`, see "Database"). Flyway owns the `library_db` schema with versioned migrations; Hibernate's `ddl-auto` is `validate`, so the application itself can never change the schema it runs against.
 
-- **nginx** is the only thing exposed to the internet. It serves the built React files, forwards `/api/` to the backend and `/auth/` to Keycloak. Because the frontend, the API and the login all live under the same domain, the browser never makes cross-origin requests, so there's no CORS config to maintain.
-- **React** is a single-page app built with Vite. After `npm run build` it's just static files, and nginx hands them out.
-- **Spring Boot** is the REST API. It holds the business logic (books, admin, the query agent, recommendations, insights) and talks to PostgreSQL. It never sees a password. It only checks the token that comes with each request.
-- **Keycloak** handles sign-up, login, passwords, sessions and roles (`USER`, `ADMIN`). I didn't want to build auth by hand, and Keycloak does it properly.
-- **PostgreSQL** stores the library data. Keycloak uses its own database in the same Postgres instance. Schema changes are versioned Flyway migrations, and Hibernate is set to `validate` only, so it can't silently change the schema.
-
-### Login and API calls
+## Database
 
 ```mermaid
-sequenceDiagram
-    participant U as Browser
-    participant N as nginx
-    participant K as Keycloak
-    participant B as Backend (API)
-
-    U->>K: Authorization Code request + PKCE code_challenge
-    K->>U: Login page
-    U->>K: Credentials
-    K->>U: Redirect with authorization code
-    U->>K: Token request + PKCE code_verifier
-    K->>U: Access token (JWT) + refresh token
-    U->>N: API request with Authorization: Bearer <JWT>
-    N->>B: Forward request
-    B->>K: Fetch signing keys (JWKS, cached)
-    B->>B: Check signature, issuer, expiry
-    B->>B: Read roles from realm_access.roles
-    B->>N: Response (scoped to the user's role)
-    N->>U: Response
+erDiagram
+    USERS {
+        uuid id PK
+        string username
+        string email
+        string first_name
+        string last_name
+        datetime created_at
+    }
+    BOOKS {
+        bigint id PK
+        uuid user_id FK
+        string title
+        string author
+        string genre
+        string status
+        decimal price
+        int pages
+        string isbn
+        datetime created_at
+        datetime updated_at
+    }
+    USERS ||--o{ BOOKS : owns
 ```
 
-In words:
+`users.id` is not generated by the app: it is the Keycloak subject (`sub`) claim from the token, written on first login (`UserService.syncFromJwt`). `books.user_id` is a foreign key to `users.id` with `ON DELETE CASCADE`.
 
-1. The React app sends the user to Keycloak's login page (Authorization Code flow with PKCE, so there's no client secret in the browser).
-2. After login, the browser gets a short-lived access token (a JWT) and a refresh token. The app refreshes the token quietly before it expires.
-3. Every API call carries `Authorization: Bearer <token>`.
-4. The backend verifies the token's signature using Keycloak's public keys, checks the issuer and expiry, and turns the `realm_access.roles` claim into `ROLE_USER` or `ROLE_ADMIN`.
-5. On the first call (`/api/me`) the backend creates a row for the user in its own `users` table, using the token's `sub` as the id. After that, every book belongs to that user id.
+### Columns (`V1__create_users_and_books.sql`)
 
-### Who can see what
+**users**
 
-- `/api/admin/**` needs `ROLE_ADMIN`. Everything else needs any logged-in user.
-- Queries for regular users are always filtered by their own `user_id` in SQL, not just hidden in the UI.
-- New accounts only ever get the `USER` role. Admin is assigned manually in Keycloak.
+| Column | Type | Constraints |
+|---|---|---|
+| id | UUID | PRIMARY KEY |
+| username | VARCHAR(100) | NOT NULL |
+| email | VARCHAR(255) | |
+| first_name | VARCHAR(100) | |
+| last_name | VARCHAR(100) | |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT now() |
 
-## The "Ask the library" agent
+**books**
 
-It's a rule-based parser, not an LLM. The assignment allows either, and I went with rules because the answers are predictable, nothing leaves the server, there's no API cost, and every behavior can be unit-tested.
+| Column | Type | Constraints |
+|---|---|---|
+| id | BIGSERIAL | PRIMARY KEY |
+| user_id | UUID | NOT NULL, REFERENCES users(id) ON DELETE CASCADE |
+| title | VARCHAR(255) | NOT NULL |
+| author | VARCHAR(255) | NOT NULL |
+| genre | VARCHAR(100) | |
+| status | VARCHAR(20) | NOT NULL, DEFAULT 'TO_READ', CHECK (status IN ('TO_READ', 'READING', 'COMPLETED')) |
+| price | NUMERIC(10,2) | |
+| pages | INTEGER | |
+| isbn | VARCHAR(20) | |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT now() |
+| updated_at | TIMESTAMP | NOT NULL, DEFAULT now() |
 
-**What happens when you ask something**
+### Indexes (`V2__add_indexes.sql`)
 
-Take `libra nën 15 euro` ("books under 15 euros"):
+| Index | Why |
+|---|---|
+| `idx_books_user_id` | Every per-user listing filters on `user_id` alone. |
+| `idx_books_user_id_genre` | Agent and recommendation queries filter `user_id` + `genre` together. |
+| `idx_books_user_id_status` | Filtering a user's books by reading status (e.g. "books I'm reading"). |
+| `idx_books_user_id_created_at` | The default "newest first" ordering of a user's books. |
+| `idx_books_genre_lower`, `idx_books_author_lower`, `idx_books_title_lower` | The agent and recommendation queries always match on `lower(genre)` / `lower(author)` / `lower(title)` for case-insensitive lookups; a plain-column index can't serve those. |
+| `idx_books_title_author_lower` | Recommendations match the same book across different owners by `lower(title)` + `lower(author)` together (the "similar readers" join and de-duplication). |
 
-1. **Normalize.** Lowercase it and fold Albanian letters (`ë`→`e`, `ç`→`c`), so `nën` and `nen` both work.
-2. **Find the intent.** `QueryParser` goes through an ordered list of keyword and regex rules. The first match wins. Here it finds "libra" + "nen" + a number, so the intent is `BOOKS_UNDER_PRICE`.
-3. **Pull out parameters.** Price = 15. It can also pick up a genre, an author, a status (reading, completed...), a title to search for, or a limit like "five" / "pese" / "5".
-4. **Run a fixed query.** Each intent maps to one predefined SQL query in `AgentRepository`, run with `JdbcClient`. The user's text is only ever passed as a bound parameter, never glued into the SQL string. There's no text-to-SQL, so there's no way to ask for something the code doesn't already support.
-5. **Scope by role.** For a normal user the query always includes their own `user_id`. For an admin it covers the whole library.
-6. **Answer.** The API returns a title, a short summary sentence, and a table (columns and rows). The UI also shows an "understood as" chip, e.g. *Books at or under 15 (in your books)*, so you can see how the question was read.
+### Migrations
 
-If nothing matches, it returns a few example questions instead of an error. If a regular user asks something that would expose other users' data (like "who owns the most books?"), they get a polite "not available" answer. Those questions only work for admins.
+Schema changes are versioned Flyway migrations under `backend/src/main/resources/db/migration` (currently `V1` and `V2`). Flyway runs automatically on backend startup, applies any migration not yet recorded, and tracks what has been applied in a `flyway_schema_history` table. Hibernate's `ddl-auto` is `validate`, so the application never generates or alters schema on its own.
+
+### Two databases, one Postgres instance
+
+`db/init-databases.sh` runs once, the first time the Postgres container starts, and creates two databases with their own roles: `library_db` (owner `library`) for the application, and `keycloak_db` (owner `keycloak`) for Keycloak. Passwords and roles are stored only in Keycloak and in the Postgres roles themselves - never as data inside `library_db`.
+
+### Deleting a user
+
+`DELETE /api/admin/users/{id}` (`AdminController`) deletes in order: first the Keycloak login account, through the Keycloak Admin REST API, then the local `users` row. If the Keycloak call fails, nothing local is touched - the request fails with a 502 and the account stays intact in both places. Deleting the local row cascades to that user's books through the `ON DELETE CASCADE` foreign key.
+
+### Demo data
+
+`scripts/seed-demo-data.sql` inserts fake users and books so the agent, insights, recommendations and the admin page have something to show (see "Demo data" below for the exact command). These users have no Keycloak account and cannot log in - they only exist as rows in the local `users` table.
+
+## AI Query Agent
+
+Rule-based, not an LLM: predictable answers, nothing leaves the server, no API cost, and every behavior is unit-tested.
+
+**Pipeline** (`backend/src/main/java/com/fjonna/library/agent`):
+
+1. **Normalizer** - lowercases the question and folds Albanian diacritics (`ë`→`e`, `ç`→`c`), so `nën` and `nen` match the same way.
+2. **Vocabulary** - English and Albanian keyword lists for intents, fields and statuses. Matching skips filler words, accepts stem/prefix matches ("author"/"authors", "rekomando"/"rekomand"), and tolerates small typos through a length-scaled edit-distance check (`EditDistance`).
+3. **SpecParser** / **QueryParser** - turn the normalized question into a `QuerySpec` (aggregate, field, filters, grouping, order, limit) and map recognizable shapes onto a fixed `Intent`.
+4. **SqlBuilder** - turns a `QuerySpec` into one parameterized SQL statement. Column and table expressions only ever come from a fixed whitelist (the `Field` / `GroupBy` enums); every value the user typed (genre, author, title, price/page thresholds) is bound as a named parameter, never concatenated into the SQL string.
+5. **AgentRepository** - runs the statement with Spring's `JdbcClient`.
+6. **SummaryFormatter** - turns the result into a short sentence (English or Albanian) plus a table.
+
+A recommendation request ("recommend me a book", "çfarë të lexoj") is recognized as its own intent and answered by calling `RecommendationService` for the asking user directly, bypassing the SQL pipeline.
+
+**Scoping and edge cases**
+
+- A regular user's query is always filtered to their own `user_id`, in SQL - not just hidden in the UI.
+- An admin asking a personal question ("how many books do I have") is also scoped to just their own books; an admin asking a cross-user question ("who owns the most books?") gets the whole library, and a regular user asking the same question gets a polite "not available" instead of an error or a guess.
+- Ties are named, not dropped: "Frank Herbert and George Orwell are tied with 3 books each" rather than arbitrarily picking one winner.
+- If nothing matches, the agent offers a "did you mean: X or Y?" when a question is close to two known examples, or a few example questions otherwise - it never auto-executes an unverified guess.
+
+**Supported intents**
 
 | Intent | English example | Albanian example |
 |---|---|---|
@@ -127,21 +180,12 @@ If nothing matches, it returns a few example questions instead of an error. If a
 | `AVERAGE_PRICE` | What is the average price of my books? | Sa është çmimi mesatar i librave? |
 | `TOP_AUTHOR` | Which author has the most books? | Cili autor ka më shumë libra? |
 | `MOST_POPULAR_BOOK` | Which is the most popular book? | Cili është libri më popullor? |
+| `RECOMMEND` | Recommend me a book | Çfarë të lexoj tani? |
 | `MOST_BOOKS_OWNER` (admin only) | Who owns the most books? | Kush ka më shumë libra? |
 
-The obvious next step would be an LLM fallback for questions the rules don't recognize. It could slot in where `UNKNOWN` is returned today, without changing how matched questions work.
+Why rules instead of an LLM: cost (no API calls per question), determinism (the same question always gets the same answer), privacy (book data never leaves the server), and testability (every intent and edge case has a unit test). The trade-off is a fixed set of supported questions.
 
-## Recommendations and insights
-
-**Recommended** mixes a few signals, up to 10 suggestions per user:
-
-- *Same genre or author:* books owned by other people that share a genre or author with books you already have.
-- *Similar readers:* people who own at least 2 of the same books as you, and what else they own.
-- *Fallback:* if you have no books yet, the most common books in the library.
-
-Each suggestion has a short reason, like "Because you read a lot of Fantasy". It's plain SQL and scoring, no ML library.
-
-**Insights** are computed from SQL aggregates (totals, status breakdown, average price and pages, top genre) and turned into readable sentences like "Fantasy is your most read genre". There's also a "Summarize my reading habits" button that builds a short paragraph from the same numbers using a text template. Admins can open the same panel for any user.
+**Recommendations** and **Insights** are separate features, reachable from the agent for recommendation requests and otherwise through their own pages. Recommendations (`RecommendationService`) score books by shared genre/author with what you already own and by what similar readers (people who share at least 2 books with you) also have, falling back to the most-owned books library-wide if you have none yet. Insights (`InsightService`) turn SQL aggregates (totals, status breakdown, average price/pages, top genre) into readable sentences, with a "Summarize my reading habits" endpoint that builds a short paragraph from the same numbers.
 
 ## API
 
@@ -161,13 +205,68 @@ All endpoints except `/actuator/health` need a Keycloak token.
 | GET | `/api/admin/books` | ADMIN | Every book, with its owner |
 | PUT, DELETE | `/api/admin/books/{id}` | ADMIN | Update or delete any book |
 | GET | `/api/admin/users` | ADMIN | Every user |
-| DELETE | `/api/admin/users/{id}` | ADMIN | Permanently delete a user: their Keycloak login account, profile and books (not yourself) |
+| DELETE | `/api/admin/users/{id}` | ADMIN | Permanently delete a user: Keycloak login account, profile and books (not yourself) |
 | GET | `/api/admin/insights/{userId}` | ADMIN | Insights for any user |
 | POST | `/api/admin/insights/{userId}/summary` | ADMIN | Summary for any user |
 
-## Run it locally
+## Security
 
-You only need Docker.
+- **Roles in the JWT**: Keycloak puts `USER`/`ADMIN` in the token's `realm_access.roles` claim; `SecurityConfig` maps that to Spring Security authorities (`ROLE_USER`, `ROLE_ADMIN`) and requires `ROLE_ADMIN` for every `/api/admin/**` endpoint. New accounts only ever get `USER`; admin is assigned by hand in the Keycloak console.
+- **SQL whitelist + parameters**: the query agent only ever builds SQL from a fixed set of whitelisted column/table expressions (`SqlBuilder`); every value coming from user text is bound as a named parameter, never concatenated into the SQL string.
+- **Rate limit**: `POST /api/agent/query` is limited to 30 requests per user per minute (token-bucket, `AgentQueryRateLimitInterceptor`); going over returns `429` with a `Retry-After` header.
+- **nginx security headers**: in production, every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: strict-origin-when-cross-origin` (`nginx/nginx.prod.conf.template`).
+- **Keycloak brute-force protection**: enabled on the realm (`bruteForceProtected: true`, `MULTIPLE` strategy), with an increasing wait after repeated failed logins.
+- **Permanent user deletion**: deleting a user removes their Keycloak login account first, so they can never log in again, then their local profile and books - see "Deleting a user" above.
+
+## Deployment
+
+The live site runs on a single AWS EC2 instance (`t3.small`, 2 GB RAM), using the same Docker Compose files as local plus a production overlay.
+
+**Compose files, layered:**
+
+| File | Adds |
+|---|---|
+| `docker-compose.yml` | Postgres and Keycloak, on an internal Docker network |
+| `docker-compose.app.yml` | The backend and nginx (with the built React app inside) |
+| `docker-compose.prod.yml` | Production overrides: Keycloak in production mode (`start`, not `start-dev`), only ports 80/443 published |
+| `docker-compose.override.yml` | Local-only: publishes Postgres/Keycloak on `127.0.0.1` for development; not used on the server |
+
+**HTTPS**: `scripts/get-cert.sh <domain> <email>` requests a Let's Encrypt certificate with certbot in standalone mode, stored under `certbot/conf` (gitignored). nginx's production config (`nginx/nginx.prod.conf.template`) terminates TLS with that certificate and redirects plain HTTP to HTTPS.
+
+**Deploying** is one script, run on the server:
+
+```bash
+git pull
+bash scripts/deploy.sh <domain>
+```
+
+`scripts/deploy.sh`:
+1. Writes `DOMAIN` and `PUBLIC_URL` into `.env` (the backend uses the public URL as the expected token issuer).
+2. Generates `nginx/nginx.prod.conf` for that domain from the template.
+3. Generates a production Keycloak realm from the dev realm export, with test users removed.
+4. Builds the backend image, then the nginx image, one at a time (the server's 2 GB of RAM is tight for building both at once alongside Postgres/Keycloak/the JVM).
+5. Runs `docker compose ... up -d` with the three compose files above.
+
+Secrets live only in `.env` on the server and are never committed; only `.env.example` (placeholder values) is in the repo.
+
+### Manual production settings
+
+A few things are set by hand in the Keycloak admin console on the live `library` realm instead of the realm export, because realm import only creates a realm (it never updates one that already exists), and local dev has no mail server to test against:
+
+- **Verify email**: Realm settings -> Login -> Verify email = ON.
+- **SMTP**: Realm settings -> Email (host, credentials). Not stored in the repo.
+
+## Testing and CI
+
+```bash
+cd backend && ./mvnw test
+```
+
+311 backend tests as of this writing, all passing: unit tests for the agent's parsing/formatting logic and for isolated services (Mockito), plus integration tests that run real queries against PostgreSQL through Testcontainers (Docker needs to be running). GitHub Actions (`.github/workflows/ci.yml`) runs the backend test suite and a frontend production build (`npm run build`) on every push and pull request to `main`.
+
+## Running locally
+
+Requires Docker.
 
 ```bash
 cp .env.example .env     # then fill in the passwords
@@ -180,27 +279,19 @@ docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build
 | Variable | What it's for |
 |---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | Postgres superuser |
-| `KEYCLOAK_DB_PASSWORD` | Keycloak's database user |
-| `LIBRARY_DB_PASSWORD` | The backend's database user |
-| `KEYCLOAK_VERSION` | Keycloak image tag (`26.5.1`) |
-| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak admin login |
-| `KEYCLOAK_ADMIN_CLIENT_SECRET` | Secret for the `library-backend` service account the backend uses to delete Keycloak accounts (dev value is fixed in `docker-compose.override.yml`) |
+| `KEYCLOAK_DB_PASSWORD` | Keycloak's database role |
+| `LIBRARY_DB_PASSWORD` | The backend's database role |
+| `KEYCLOAK_VERSION` | Keycloak image tag |
+| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak admin console login |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET` | Secret for the `library-backend` service account the backend uses to delete Keycloak accounts (fixed dev value already set in `docker-compose.override.yml`) |
 
-**Making someone an admin:** create an account in the app, then in the Keycloak console go to realm `library` → Users → the user → Role mapping → assign the realm role `ADMIN`.
+**Making someone an admin**: create an account in the app, then in the Keycloak console go to realm `library` -> Users -> the user -> Role mapping -> assign the realm role `ADMIN`.
 
-**Demo data:** `scripts/seed-demo-data.sql` inserts 12 fake users (`@example.com` emails, no Keycloak account - they can't log in) with a realistic, varied spread of books, so the Ask agent, Insights, Recommendations and the Admin page have something to show. Safe to run more than once. From the project root, using the app's own database user:
-
-```bash
-docker compose exec -T db psql -U library -d library_db < scripts/seed-demo-data.sql
-```
-
-Remove it again with `scripts/remove-demo-data.sql` the same way (books go with it via `ON DELETE CASCADE`).
-
-**Stop it:** `docker compose -f docker-compose.yml -f docker-compose.app.yml down` (add `-v` to wipe the database too).
+**Stop it**: `docker compose -f docker-compose.yml -f docker-compose.app.yml down` (add `-v` to also wipe the database).
 
 ### Dev mode
 
-Faster to work on the code without rebuilding images:
+Faster for working on the code without rebuilding images:
 
 ```bash
 docker compose up -d db keycloak          # Postgres + Keycloak
@@ -208,77 +299,34 @@ cd backend && ./mvnw spring-boot:run      # API on :8080
 cd frontend && npm install && npm run dev # UI on :5173, proxies /api to :8080
 ```
 
-## Tests
+## Demo data
 
-- `QueryParserTest`: intents and parameter extraction, in English and Albanian.
-- `AgentServiceTest`: summaries and edge cases (empty results), with Mockito.
-- `AgentRepositoryTest`: the real SQL against PostgreSQL through Testcontainers (Docker needs to be running).
+`scripts/seed-demo-data.sql` inserts 12 fake users (`@example.com` emails) with a realistic, varied spread of books, so the agent, insights, recommendations and the admin page have something to show. These users have no Keycloak account and cannot log in - they only exist as rows in this app's own `users` table, the same way a real user's row is created by `/api/me` on first login, just inserted directly instead of through a login. Safe to run more than once.
 
 ```bash
-cd backend && ./mvnw test
+docker compose exec -T db psql -U library -d library_db < scripts/seed-demo-data.sql
 ```
 
-## How it's deployed
+Remove it again the same way with `scripts/remove-demo-data.sql` (books go with it via `ON DELETE CASCADE`).
 
-The live site runs on one AWS EC2 instance (a small `t3.small` with 2 GB of RAM) using the same Docker Compose setup as local, plus a production overlay.
+## Limitations and roadmap
 
-**Compose files, layered:**
-
-| File | What it adds |
-|---|---|
-| `docker-compose.yml` | Postgres and Keycloak, on an internal network |
-| `docker-compose.app.yml` | The backend and nginx (with the built React app inside) |
-| `docker-compose.prod.yml` | Production overrides: Keycloak in production mode, only ports 80 and 443 published |
-| `docker-compose.override.yml` | Local-only: publishes Postgres and Keycloak on `127.0.0.1` for development. Not used on the server |
-
-**What the server looks like:**
-
-- Only nginx is reachable from the internet. Postgres, Keycloak and the backend can only be reached from inside the Docker network.
-- Containers use `restart: unless-stopped`, so they come back by themselves if the instance reboots.
-- The 2 GB of RAM is tight for Spring Boot + Keycloak + Postgres, so the JVMs have heap limits and the images are built one at a time instead of in parallel.
-- Keycloak runs in production mode (`start`, not `start-dev`) and imports a realm that has **no test users**.
-
-**Deploying** is one script on the server:
-
-```bash
-git pull
-bash scripts/deploy.sh <domain>
-```
-
-`deploy.sh` does this:
-1. Writes the domain into `.env` (`DOMAIN` and `PUBLIC_URL`). The backend uses the public URL as the expected token issuer.
-2. Generates the nginx config for that domain from a template.
-3. Generates the production Keycloak realm from the dev realm export, with all test users removed.
-4. Builds the backend image, then the nginx image (which builds the React app inside it).
-5. Runs `docker compose ... up -d` with the three compose files.
-
-Secrets live only in `.env` on the machine and are never committed. Only `.env.example` with placeholder values is in the repo.
-
-### Manual production settings
-
-A few things are set by hand in the Keycloak admin console on the live `library` realm instead of the realm export, because realm import only creates a realm — it never updates one that already exists, and local dev has no mail server to test against:
-
-- **Verify email**: Realm settings → Login → **Verify email** = ON.
-- **SMTP**: Realm settings → Email (host, credentials). Not stored in the repo.
+- No frontend tests yet - CI only checks that the frontend builds.
+- The query agent only understands questions its rules recognize. An optional LLM fallback could handle the rest: off by default, and scoped to produce a validated `QuerySpec` for the existing `SqlBuilder` to run - never raw SQL - so it could slot in where `UNKNOWN` is returned today without changing how matched questions work or introducing an injection risk.
+- No date-range filters (e.g. "books added this year") - only genre, author, status, title, price and page-count filters are supported.
+- Certificate renewal is manual: `scripts/get-cert.sh` has to be re-run before the 90-day Let's Encrypt certificate expires.
 
 ## Project layout
 
 ```
-backend/      Spring Boot API (agent, book, user, insight, recommendation, security)
+backend/      Spring Boot API (agent, book, user, insight, recommendation, security, ratelimit, keycloakadmin)
 frontend/     React + TypeScript app (pages, components, Keycloak client)
 nginx/        Reverse proxy config and Dockerfile
 keycloak/     Realm export and custom login theme
-scripts/      Deploy script
+db/           Postgres bootstrap: creates library_db and keycloak_db (db/init-databases.sh)
+scripts/      Deploy, certificate and demo-data scripts
 docker-compose*.yml   Base, app, production and local override stacks
 ```
-
-## Some decisions
-
-- **One repo:** it's one app that ships together, so one clone and one command run everything.
-- **Rules instead of an LLM for the agent:** predictable, safe, free and testable. The cost is a fixed set of supported questions.
-- **Same domain for UI, API and login:** no CORS, and the token flow stays simple.
-- **Flyway + `ddl-auto: validate`:** every schema change is an explicit, versioned migration.
-- **Keycloak instead of custom auth:** passwords, sessions and tokens are handled by something that's been battle-tested.
 
 ---
 
