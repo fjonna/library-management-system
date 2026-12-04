@@ -121,6 +121,61 @@ class AgentRepositoryTest {
         throw new AssertionError("username not found: " + username);
     }
 
+    // ---- direction / polarity: "least"/"fewest" asks for ASC order instead of the default DESC ------
+
+    @Test
+    void topOwnersAscendingPutsUsersWithZeroBooksBeforeUsersWithBooks() {
+        User withBooks = user("has-books-least");
+        User withoutBooks = user("no-books-least");
+        book(withBooks, "Book A", "Author A", "fiction", BookStatus.TO_READ, null, null);
+        book(withBooks, "Book A2", "Author A", "fiction", BookStatus.TO_READ, null, null);
+
+        Table t = repo.topOwners(50, QuerySpec.Direction.ASC);
+
+        int zeroIdx = indexOfRow(t, withoutBooks.getUsername());
+        int twoIdx = indexOfRow(t, withBooks.getUsername());
+        assertThat(zeroIdx).isLessThan(twoIdx);
+        assertThat(((Number) t.rows().get(zeroIdx).get(1)).longValue()).isZero();
+    }
+
+    @Test
+    void topOwnersAscendingIncludesAllRowsTiedAtZeroBooksAtTheCutoff() {
+        User zeroA = user("zero-a-least-cutoff");
+        User zeroB = user("zero-b-least-cutoff");
+        User oneBook = user("one-book-least-cutoff");
+        book(oneBook, "Book X", "Author X", "fiction", BookStatus.TO_READ, null, null);
+
+        Table limitedToOne = repo.topOwners(1, QuerySpec.Direction.ASC);
+
+        assertThat(limitedToOne.rows()).extracting(row -> row.get(0))
+            .contains(zeroA.getUsername(), zeroB.getUsername())
+            .doesNotContain(oneBook.getUsername());
+    }
+
+    @Test
+    void topAuthorAscendingOrdersByFewestBooksFirst() {
+        User me = user("author-asc-order");
+        book(me, "Book 1", "Author X", "fiction", BookStatus.TO_READ, null, null);
+        book(me, "Book 2", "Author X", "fiction", BookStatus.TO_READ, null, null);
+        book(me, "Book 3", "Author Y", "fiction", BookStatus.TO_READ, null, null);
+
+        Table t = repo.topAuthor(new Filter(me.getId(), null, null, null), 1, QuerySpec.Direction.ASC);
+
+        assertThat(t.rows().get(0).get(0)).isEqualTo("Author Y");
+    }
+
+    @Test
+    void genreBreakdownAscendingOrdersByFewestBooksFirst() {
+        User me = user("genre-asc-order");
+        book(me, "Book 1", "A", "fiction", BookStatus.TO_READ, null, null);
+        book(me, "Book 2", "A", "fiction", BookStatus.TO_READ, null, null);
+        book(me, "Book 3", "B", "drama", BookStatus.TO_READ, null, null);
+
+        Table t = repo.genreBreakdown(new Filter(me.getId(), null, null, null), QuerySpec.Direction.ASC);
+
+        assertThat(t.rows().get(0).get(0)).isEqualTo("drama");
+    }
+
     @Test
     void booksIncludesAllRowsTiedAtThePriceCutoff() {
         User me = user("price-tie-cutoff");

@@ -5,6 +5,7 @@ import com.fjonna.library.agent.QuerySpec.Filters;
 import com.fjonna.library.book.BookStatus;
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,8 +20,12 @@ import org.springframework.stereotype.Component;
 public class QueryParser {
 
     public record Parsed(Intent intent, Integer limit, String genre, String author, BookStatus status,
-                          BigDecimal price, String searchText) {
+                          BigDecimal price, String searchText, Direction direction) {
     }
+
+    /** Ranking intents whose SQL ordering/wording flips on an ASC ("least"/"fewest"/...) word - see {@link #parse}. */
+    private static final Set<Intent> DIRECTIONAL_INTENTS = Set.of(
+        Intent.MOST_BOOKS_OWNER, Intent.TOP_AUTHOR, Intent.MOST_POPULAR_BOOK, Intent.MOST_POPULAR_GENRE);
 
     private final SpecParser specParser = new SpecParser();
 
@@ -29,8 +34,11 @@ public class QueryParser {
         Intent intent = deriveIntent(question, spec);
         BigDecimal price = intent == Intent.BOOKS_UNDER_PRICE ? spec.filters().priceMax() : null;
         String searchText = intent == Intent.SEARCH_TITLE ? spec.filters().titleContains() : null;
+        Direction direction = DIRECTIONAL_INTENTS.contains(intent)
+            ? (specParser.isAscendingPhrase(question) ? Direction.ASC : Direction.DESC)
+            : null;
         return new Parsed(intent, spec.limit(), spec.filters().genre(), spec.filters().author(),
-            spec.filters().status(), price, searchText);
+            spec.filters().status(), price, searchText, direction);
     }
 
     /** The full parse, for {@link AgentService}'s generic engine once {@link #parse} says UNKNOWN. */

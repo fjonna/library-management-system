@@ -100,12 +100,14 @@ public class AgentService {
         boolean albanian = Vocabulary.isAlbanian(question);
         String understood = understoodAs(p, global);
 
+        boolean ascending = p.direction() == QuerySpec.Direction.ASC;
         return switch (p.intent()) {
-            case MOST_BOOKS_OWNER -> admin ? owners(understood, top, albanian) : adminOnly();
-            case MOST_POPULAR_BOOK -> popular(understood, top, albanian);
+            case MOST_BOOKS_OWNER -> admin ? owners(understood, top, ascending, albanian) : adminOnly();
+            case MOST_POPULAR_BOOK -> popular(understood, top, ascending, albanian);
             case MOST_POPULAR_GENRE -> {
-                Table t = repo.genreBreakdown(f);
-                yield result(p, understood, "Most popular genre", t, popularGenreSentence(t, global, albanian));
+                Table t = repo.genreBreakdown(f, p.direction());
+                String title = ascending ? "Least popular genre" : "Most popular genre";
+                yield result(p, understood, title, t, popularGenreSentence(t, global, albanian, ascending));
             }
             case TOP_EXPENSIVE -> {
                 Table t = repo.books(f, global, Sort.PRICE_DESC, top);
@@ -164,8 +166,9 @@ public class AgentService {
                     averagePriceSentence(r.get(0), ((Number) r.get(1)).longValue(), noPricedBooks, p, global, albanian));
             }
             case TOP_AUTHOR -> {
-                Table t = repo.topAuthor(f, top);
-                yield result(p, understood, "Author with the most books", t, topAuthorSentence(t, p, global, albanian));
+                Table t = repo.topAuthor(f, top, p.direction());
+                String title = ascending ? "Author with the fewest books" : "Author with the most books";
+                yield result(p, understood, title, t, topAuthorSentence(t, p, global, albanian));
             }
             case SEARCH_TITLE -> {
                 Table t = repo.searchTitle(f, global, p.searchText(), MAX_ROWS);
@@ -191,6 +194,14 @@ public class AgentService {
             // elsewhere in the question can't narrow it to "just me", so this ignores `global` and
             // always runs library-wide once the admin-only gate passes.
             if (!admin) return adminOnly();
+            // This per-user scalar ranking (e.g. "which user has spent the least money") has no
+            // dedicated Intent - the generic engine always sorts it DESC ("most"). Flipping that
+            // ordering correctly would also need its wording to say "fewest"/"lowest" instead of the
+            // hardcoded "most" in SummaryFormatter#groupSummary, which it does not - so rather than
+            // silently answering with the opposite of what was asked, decline politely.
+            if (specHelper.isAscendingPhrase(question)) {
+                return notUnderstoodResult(albanian, pickExamples(admin, 3));
+            }
             Table t = repo.run(sqlBuilder.build(spec, null, true));
             return genericResult(spec, true, albanian, t);
         }
@@ -291,8 +302,8 @@ public class AgentService {
         return score;
     }
 
-    private QueryResult owners(String understood, int top, boolean albanian) {
-        Table t = repo.topOwners(top);
+    private QueryResult owners(String understood, int top, boolean ascending, boolean albanian) {
+        Table t = repo.topOwners(top, ascending ? QuerySpec.Direction.ASC : QuerySpec.Direction.DESC);
         String summary;
         if (t.rows().isEmpty()) {
             summary = "There are no users yet.";
@@ -303,23 +314,25 @@ public class AgentService {
                 if (!Objects.equals(row.get(1), topValue)) break;
                 tiedOwners.add(String.valueOf(row.get(0)));
             }
+            long count = ((Number) topValue).longValue();
             if (tiedOwners.size() > 1) {
-                long count = ((Number) topValue).longValue();
                 summary = albanian
                     ? SummaryFormatter.joinNames(tiedOwners, true) + " kanë nga " + count
                         + " " + (count == 1 ? "libër" : "libra") + " secili."
                     : SummaryFormatter.joinNames(tiedOwners, false) + " are tied with " + count
                         + " " + (count == 1 ? "book" : "books") + " each.";
+            } else if (ascending) {
+                summary = tiedOwners.get(0) + " owns the fewest books (" + topValue + ").";
             } else {
                 summary = tiedOwners.get(0) + " owns the most books (" + topValue + ").";
             }
         }
-        return new QueryResult(Intent.MOST_BOOKS_OWNER.name(), understood, "Users with the most books",
-            summary, t.columns(), t.rows(), false);
+        String title = ascending ? "Users with the fewest books" : "Users with the most books";
+        return new QueryResult(Intent.MOST_BOOKS_OWNER.name(), understood, title, summary, t.columns(), t.rows(), false);
     }
 
-    private QueryResult popular(String understood, int top, boolean albanian) {
-        Table t = repo.popularBooks(top);
+    private QueryResult popular(String understood, int top, boolean ascending, boolean albanian) {
+        Table t = repo.popularBooks(top, ascending ? QuerySpec.Direction.ASC : QuerySpec.Direction.DESC);
         String summary;
         if (t.rows().isEmpty()) {
             summary = "There are no books yet.";
@@ -337,13 +350,16 @@ public class AgentService {
                     ? SummaryFormatter.joinNames(quoted, true) + " zotërohen nga " + count + " përdorues secili."
                     : SummaryFormatter.joinNames(quoted, false) + " are tied, each owned by " + count
                         + " " + (count == 1 ? "user" : "users") + ".";
+            } else if (ascending) {
+                summary = "The least popular book is '" + t.rows().get(0).get(0) + "' by " + t.rows().get(0).get(1)
+                    + ", owned by " + topValue + " user(s).";
             } else {
                 summary = "The most popular book is '" + t.rows().get(0).get(0) + "' by " + t.rows().get(0).get(1)
                     + ", owned by " + topValue + " user(s).";
             }
         }
-        return new QueryResult(Intent.MOST_POPULAR_BOOK.name(), understood, "Most popular books",
-            summary, t.columns(), t.rows(), false);
+        String title = ascending ? "Least popular books" : "Most popular books";
+        return new QueryResult(Intent.MOST_POPULAR_BOOK.name(), understood, title, summary, t.columns(), t.rows(), false);
     }
 
     /**
@@ -561,24 +577,59 @@ public class AgentService {
             if (!Objects.equals(row.get(1), topValue)) break;
             tiedAuthors.add(String.valueOf(row.get(0)));
         }
+        boolean ascending = p.direction() == QuerySpec.Direction.ASC;
         if (albanian) {
             String scope = global ? "në bibliotekë" : "te librat e tu";
             if (tiedAuthors.size() > 1) {
                 return SummaryFormatter.joinNames(tiedAuthors, true) + " kanë nga " + topValue + " libra secili " + scope + ".";
             }
-            return tiedAuthors.get(0) + " ka më shumë libra " + scope + " (" + topValue + ").";
+            String verb = ascending ? " ka më pak libra " : " ka më shumë libra ";
+            return tiedAuthors.get(0) + verb + scope + " (" + topValue + ").";
         }
         String where = global ? "in the whole library" : "in your library";
         if (tiedAuthors.size() > 1) {
             return SummaryFormatter.joinNames(tiedAuthors, false) + " are tied with " + topValue + " books each " + where + ".";
         }
-        return tiedAuthors.get(0) + " has the most books " + where + " (" + topValue + ").";
+        String verb = ascending ? " has the fewest books " : " has the most books ";
+        return tiedAuthors.get(0) + verb + where + " (" + topValue + ").";
     }
 
-    /** Reuses {@link SummaryFormatter#groupSummary} so "most popular genre" names every tied genre too. */
-    private String popularGenreSentence(Table t, boolean global, boolean albanian) {
-        QuerySpec spec = new QuerySpec(Aggregate.GROUP_COUNT, null, QuerySpec.Filters.NONE, GroupBy.GENRE, null, null);
-        return summaryFormatter.groupSummary(spec, global, albanian, t);
+    /**
+     * DESC (default "most") reuses {@link SummaryFormatter#groupSummary} so "most popular genre"
+     * names every tied genre too; that helper hardcodes "most"-style wording, so ASC ("least popular
+     * genre") is narrated here instead, with the same tie handling.
+     */
+    private String popularGenreSentence(Table t, boolean global, boolean albanian, boolean ascending) {
+        if (!ascending) {
+            QuerySpec spec = new QuerySpec(Aggregate.GROUP_COUNT, null, QuerySpec.Filters.NONE, GroupBy.GENRE, null, null);
+            return summaryFormatter.groupSummary(spec, global, albanian, t);
+        }
+        if (t.rows().isEmpty()) {
+            return albanian
+                ? (global ? "Nuk ka ende libra në bibliotekë." : "Nuk ke ende asnjë libër.")
+                : (global ? "There are no books in the library yet." : "You don't have any books yet.");
+        }
+        Object topValue = t.rows().get(0).get(1);
+        List<String> tiedGenres = new ArrayList<>();
+        for (List<Object> row : t.rows()) {
+            if (!Objects.equals(row.get(1), topValue)) break;
+            tiedGenres.add(String.valueOf(row.get(0)));
+        }
+        long count = ((Number) topValue).longValue();
+        if (albanian) {
+            String scope = global ? "në bibliotekë" : "te librat e tu";
+            if (tiedGenres.size() > 1) {
+                return SummaryFormatter.joinNames(tiedGenres, true) + " kanë nga " + count
+                    + " " + (count == 1 ? "libër" : "libra") + " secili " + scope + ".";
+            }
+            return tiedGenres.get(0) + " ka më pak libra " + scope + " (" + count + ").";
+        }
+        String where = global ? "in the whole library" : "in your library";
+        if (tiedGenres.size() > 1) {
+            return SummaryFormatter.joinNames(tiedGenres, false) + " are tied with " + count
+                + " " + (count == 1 ? "book" : "books") + " each " + where + ".";
+        }
+        return tiedGenres.get(0) + " has the fewest books " + where + " (" + count + ").";
     }
 
     private String searchTitleSentence(Table t, Parsed p, boolean global, boolean albanian) {
@@ -599,10 +650,11 @@ public class AgentService {
      *  the frontend parses this for "genre="/"author="/"status=" to build follow-up chips, so its
      *  key=value shape must not change - it is never shown to the user. */
     private String understoodAs(Parsed p, boolean global) {
+        boolean ascending = p.direction() == QuerySpec.Direction.ASC;
         String sentence = switch (p.intent()) {
-            case MOST_BOOKS_OWNER -> "Who owns the most books";
-            case MOST_POPULAR_BOOK -> "The most popular book(s)";
-            case MOST_POPULAR_GENRE -> "The most popular genre";
+            case MOST_BOOKS_OWNER -> ascending ? "Who owns the fewest books" : "Who owns the most books";
+            case MOST_POPULAR_BOOK -> ascending ? "The least popular book(s)" : "The most popular book(s)";
+            case MOST_POPULAR_GENRE -> ascending ? "The least popular genre" : "The most popular genre";
             case TOP_EXPENSIVE -> "Most expensive books";
             case CHEAPEST -> "Cheapest books";
             case LONGEST -> "Longest books by page count";
@@ -612,7 +664,7 @@ public class AgentService {
             case LIST_BOOKS -> "A list of books";
             case BOOKS_UNDER_PRICE -> "Books priced at or under " + p.price();
             case AVERAGE_PRICE -> "The average book price";
-            case TOP_AUTHOR -> "The author with the most books";
+            case TOP_AUTHOR -> ascending ? "The author with the fewest books" : "The author with the most books";
             case RECENT_BOOKS -> "The most recently added books";
             case SEARCH_TITLE -> "Books with a title matching \"" + p.searchText() + "\"";
             case RECOMMEND -> "Book recommendations for you";

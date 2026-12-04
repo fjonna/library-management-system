@@ -141,7 +141,8 @@ public class SpecParser {
     boolean isPopularGenreQuestion(String question) {
         String q = Normalizer.normalize(question);
         return vocab.any(q, Vocabulary.GENRE_WORDS)
-            && (vocab.any(q, Vocabulary.POPULAR_WORDS) || vocab.any(q, Vocabulary.SUPERLATIVE_WORDS));
+            && (vocab.any(q, Vocabulary.POPULAR_WORDS) || vocab.any(q, Vocabulary.SUPERLATIVE_WORDS)
+                || vocab.any(q, Vocabulary.ASCENDING_WORDS));
     }
 
     boolean hasGenericBookCue(String question) {
@@ -154,6 +155,16 @@ public class SpecParser {
 
     boolean isOwnerRankingPhrase(String question) {
         return vocab.any(Normalizer.normalize(question), Vocabulary.OWNER_RANKING_WORDS);
+    }
+
+    /**
+     * True for an explicit ASC ranking word ("least", "fewest", "më pak", ...) - the opposite of the
+     * default "most" (DESC) reading. Used to flip the direction of a ranking intent (owner/author/
+     * genre/book superlatives) instead of silently answering as if "most" had been asked - see
+     * {@link Vocabulary#ASCENDING_WORDS}.
+     */
+    boolean isAscendingPhrase(String question) {
+        return vocab.any(Normalizer.normalize(question), Vocabulary.ASCENDING_WORDS);
     }
 
     /**
@@ -183,7 +194,8 @@ public class SpecParser {
         if (vocab.any(q, Vocabulary.OWNER_RANKING_WORDS)) return GroupBy.USER;
         if (vocab.any(q, Vocabulary.GROUP_BY_GENRE_WORDS)) return GroupBy.GENRE;
         if (vocab.any(q, Vocabulary.GROUP_BY_AUTHOR_WORDS)) return GroupBy.AUTHOR;
-        if (vocab.any(q, Vocabulary.AUTHOR_WORDS) && vocab.any(q, Vocabulary.SUPERLATIVE_WORDS)) return GroupBy.AUTHOR;
+        if (vocab.any(q, Vocabulary.AUTHOR_WORDS)
+            && (vocab.any(q, Vocabulary.SUPERLATIVE_WORDS) || vocab.any(q, Vocabulary.ASCENDING_WORDS))) return GroupBy.AUTHOR;
         return null;
     }
 

@@ -29,15 +29,19 @@ class AgentServiceTest {
     private final UUID uid = UUID.randomUUID();
 
     private void stubParse(Intent intent) {
+        stubParse(intent, QuerySpec.Direction.DESC);
+    }
+
+    private void stubParse(Intent intent, QuerySpec.Direction direction) {
         when(parser.parse(any(), any(), any()))
-            .thenReturn(new Parsed(intent, null, null, null, null, null, null));
+            .thenReturn(new Parsed(intent, null, null, null, null, null, null, direction));
         when(repo.genres(any())).thenReturn(List.of());
         when(repo.authors(any())).thenReturn(List.of());
     }
 
     private void stubParseWithStatus(Intent intent, BookStatus status) {
         when(parser.parse(any(), any(), any()))
-            .thenReturn(new Parsed(intent, null, null, null, status, null, null));
+            .thenReturn(new Parsed(intent, null, null, null, status, null, null, null));
         when(repo.genres(any())).thenReturn(List.of());
         when(repo.authors(any())).thenReturn(List.of());
     }
@@ -69,7 +73,7 @@ class AgentServiceTest {
     @Test
     void topAuthorWithNoBooksDoesNotThrowAndIsFriendly() {
         stubParse(Intent.TOP_AUTHOR);
-        when(repo.topAuthor(any(), anyInt())).thenReturn(new Table(List.of("Author", "Books"), List.of()));
+        when(repo.topAuthor(any(), anyInt(), any())).thenReturn(new Table(List.of("Author", "Books"), List.of()));
 
         QueryResult result = service.answer(uid, false, "Which author has the most books?");
 
@@ -80,7 +84,7 @@ class AgentServiceTest {
     @Test
     void topAuthorNamesBothAuthorsOnATieInEnglish() {
         stubParse(Intent.TOP_AUTHOR);
-        when(repo.topAuthor(any(), anyInt())).thenReturn(new Table(List.of("Author", "Books"),
+        when(repo.topAuthor(any(), anyInt(), any())).thenReturn(new Table(List.of("Author", "Books"),
             List.of(List.of("Frank Herbert", 3L), List.of("George Orwell", 3L))));
 
         QueryResult result = service.answer(uid, false, "Which author has the most books?");
@@ -91,7 +95,7 @@ class AgentServiceTest {
     @Test
     void topAuthorNamesTiedAuthorsInAlbanian() {
         stubParse(Intent.TOP_AUTHOR);
-        when(repo.topAuthor(any(), anyInt())).thenReturn(new Table(List.of("Author", "Books"),
+        when(repo.topAuthor(any(), anyInt(), any())).thenReturn(new Table(List.of("Author", "Books"),
             List.of(List.of("Frank Herbert", 3L), List.of("George Orwell", 3L))));
 
         QueryResult result = service.answer(uid, false, "Cili autor ka më shumë libra?");
@@ -102,7 +106,7 @@ class AgentServiceTest {
     @Test
     void topAuthorStillNamesOnlyTheWinnerWithNoTie() {
         stubParse(Intent.TOP_AUTHOR);
-        when(repo.topAuthor(any(), anyInt())).thenReturn(new Table(List.of("Author", "Books"),
+        when(repo.topAuthor(any(), anyInt(), any())).thenReturn(new Table(List.of("Author", "Books"),
             List.of(List.of("Frank Herbert", 5L), List.of("George Orwell", 2L))));
 
         QueryResult result = service.answer(uid, false, "Which author has the most books?");
@@ -113,7 +117,7 @@ class AgentServiceTest {
     @Test
     void mostPopularGenreNamesWinnerScopedToUsersOwnBooks() {
         stubParse(Intent.MOST_POPULAR_GENRE);
-        when(repo.genreBreakdown(any())).thenReturn(new Table(List.of("Genre", "Books"),
+        when(repo.genreBreakdown(any(), any())).thenReturn(new Table(List.of("Genre", "Books"),
             List.of(List.of("Fantasy", 5L), List.of("Drama", 2L))));
 
         QueryResult result = service.answer(uid, false, "What is the most popular genre?");
@@ -124,7 +128,7 @@ class AgentServiceTest {
     @Test
     void mostPopularGenreNamesAllTiedGenresForAdminAcrossTheWholeLibrary() {
         stubParse(Intent.MOST_POPULAR_GENRE);
-        when(repo.genreBreakdown(any())).thenReturn(new Table(List.of("Genre", "Books"),
+        when(repo.genreBreakdown(any(), any())).thenReturn(new Table(List.of("Genre", "Books"),
             List.of(List.of("Drama", 4L), List.of("Fantasy", 4L), List.of("Sci-Fi", 1L))));
 
         QueryResult result = service.answer(uid, true, "Which genre is most popular?");
@@ -135,7 +139,7 @@ class AgentServiceTest {
     @Test
     void mostPopularGenreInAlbanian() {
         stubParse(Intent.MOST_POPULAR_GENRE);
-        when(repo.genreBreakdown(any())).thenReturn(new Table(List.of("Genre", "Books"),
+        when(repo.genreBreakdown(any(), any())).thenReturn(new Table(List.of("Genre", "Books"),
             List.of(List.of("Fantasy", 5L), List.of("Drama", 2L))));
 
         QueryResult result = service.answer(uid, false, "Cili është zhanri më i popullarizuar?");
@@ -235,7 +239,7 @@ class AgentServiceTest {
     @Test
     void adminOnlyQuestionStaysGlobalRegardlessOfPersonalDetection() {
         stubParse(Intent.MOST_BOOKS_OWNER);
-        when(repo.topOwners(anyInt()))
+        when(repo.topOwners(anyInt(), any()))
             .thenReturn(new Table(List.of("User", "Books"), List.of(List.of("alice", 5L))));
 
         QueryResult result = service.answer(uid, true, "Who owns the most books?");
@@ -257,7 +261,7 @@ class AgentServiceTest {
     @Test
     void mostBooksOwnerNamesBothOwnersOnATieInEnglish() {
         stubParse(Intent.MOST_BOOKS_OWNER);
-        when(repo.topOwners(anyInt())).thenReturn(new Table(List.of("User", "Books"),
+        when(repo.topOwners(anyInt(), any())).thenReturn(new Table(List.of("User", "Books"),
             List.of(List.of("fjofjo", 2L), List.of("xhesi", 2L))));
 
         QueryResult result = service.answer(uid, true, "Who owns the most books?");
@@ -268,7 +272,7 @@ class AgentServiceTest {
     @Test
     void mostBooksOwnerNamesAllTiedOwnersOnATieOfThreeInAlbanian() {
         stubParse(Intent.MOST_BOOKS_OWNER);
-        when(repo.topOwners(anyInt())).thenReturn(new Table(List.of("User", "Books"),
+        when(repo.topOwners(anyInt(), any())).thenReturn(new Table(List.of("User", "Books"),
             List.of(List.of("a", 2L), List.of("b", 2L), List.of("c", 2L))));
 
         QueryResult result = service.answer(uid, true, "Kush ka më shumë libra?");
@@ -279,7 +283,7 @@ class AgentServiceTest {
     @Test
     void mostBooksOwnerStillNamesOnlyTheWinnerWithNoTie() {
         stubParse(Intent.MOST_BOOKS_OWNER);
-        when(repo.topOwners(anyInt())).thenReturn(new Table(List.of("User", "Books"),
+        when(repo.topOwners(anyInt(), any())).thenReturn(new Table(List.of("User", "Books"),
             List.of(List.of("fjofjo", 5L), List.of("xhesi", 2L))));
 
         QueryResult result = service.answer(uid, true, "Who owns the most books?");
@@ -290,7 +294,7 @@ class AgentServiceTest {
     @Test
     void mostPopularBookNamesBothTitlesOnATieInEnglish() {
         stubParse(Intent.MOST_POPULAR_BOOK);
-        when(repo.popularBooks(anyInt())).thenReturn(new Table(List.of("Title", "Author", "Owners"),
+        when(repo.popularBooks(anyInt(), any())).thenReturn(new Table(List.of("Title", "Author", "Owners"),
             List.of(List.of("Dune", "Frank Herbert", 2L), List.of("1984", "George Orwell", 2L))));
 
         QueryResult result = service.answer(uid, true, "Which is the most popular book?");
@@ -301,12 +305,124 @@ class AgentServiceTest {
     @Test
     void mostPopularBookNamesTiedTitlesInAlbanian() {
         stubParse(Intent.MOST_POPULAR_BOOK);
-        when(repo.popularBooks(anyInt())).thenReturn(new Table(List.of("Title", "Author", "Owners"),
+        when(repo.popularBooks(anyInt(), any())).thenReturn(new Table(List.of("Title", "Author", "Owners"),
             List.of(List.of("Dune", "Frank Herbert", 2L), List.of("1984", "George Orwell", 2L))));
 
         QueryResult result = service.answer(uid, true, "Cili është libri më i popullarizuar?");
 
         assertThat(result.summary()).isEqualTo("'Dune' dhe '1984' zotërohen nga 2 përdorues secili.");
+    }
+
+    // ==================================================================================
+    // Direction / polarity: an explicit "least"/"fewest"/"më pak" word must flip a ranking
+    // intent to ascending order instead of silently answering the opposite ("most") - see
+    // QueryParser.Parsed#direction and Vocabulary#ASCENDING_WORDS.
+    // ==================================================================================
+
+    @Test
+    void mostBooksOwnerLeastPhrasingAsksTheRepositoryForAscendingOrderNotDescending() {
+        stubParse(Intent.MOST_BOOKS_OWNER, QuerySpec.Direction.ASC);
+        when(repo.topOwners(anyInt(), eq(QuerySpec.Direction.ASC)))
+            .thenReturn(new Table(List.of("User", "Books"), List.of(List.of("dave", 0L))));
+
+        QueryResult result = service.answer(uid, true, "Who has the least books?");
+
+        verify(repo).topOwners(anyInt(), eq(QuerySpec.Direction.ASC));
+        assertThat(result.summary()).isEqualTo("dave owns the fewest books (0).");
+    }
+
+    @Test
+    void mostBooksOwnerFewestPhrasingIsTreatedTheSameAsLeast() {
+        stubParse(Intent.MOST_BOOKS_OWNER, QuerySpec.Direction.ASC);
+        when(repo.topOwners(anyInt(), eq(QuerySpec.Direction.ASC)))
+            .thenReturn(new Table(List.of("User", "Books"), List.of(List.of("dave", 0L))));
+
+        QueryResult result = service.answer(uid, true, "Who owns the fewest books?");
+
+        assertThat(result.summary()).isEqualTo("dave owns the fewest books (0).");
+    }
+
+    /** Tie handling for "least" must name every tied owner, same as for "most" - including a tie at zero books. */
+    @Test
+    void mostBooksOwnerLeastPhrasingNamesAllTiedOwnersAtZeroBooks() {
+        stubParse(Intent.MOST_BOOKS_OWNER, QuerySpec.Direction.ASC);
+        when(repo.topOwners(anyInt(), eq(QuerySpec.Direction.ASC))).thenReturn(new Table(List.of("User", "Books"),
+            List.of(List.of("alice", 0L), List.of("bob", 0L))));
+
+        QueryResult result = service.answer(uid, true, "Who has the least books?");
+
+        assertThat(result.summary()).isEqualTo("alice and bob are tied with 0 books each.");
+    }
+
+    @Test
+    void mostBooksOwnerLeastPhrasingInAlbanianNamesTiedOwners() {
+        stubParse(Intent.MOST_BOOKS_OWNER, QuerySpec.Direction.ASC);
+        when(repo.topOwners(anyInt(), eq(QuerySpec.Direction.ASC))).thenReturn(new Table(List.of("User", "Books"),
+            List.of(List.of("alice", 1L), List.of("bob", 1L))));
+
+        QueryResult result = service.answer(uid, true, "Kush ka më pak libra?");
+
+        assertThat(result.summary()).isEqualTo("alice dhe bob kanë nga 1 libër secili.");
+    }
+
+    @Test
+    void normalUserAskingWhoHasTheLeastBooksStillGetsTheRefusal() {
+        stubParse(Intent.MOST_BOOKS_OWNER, QuerySpec.Direction.ASC);
+
+        QueryResult result = service.answer(uid, false, "Who has the least books?");
+
+        assertThat(result.suggestedQuestions()).isTrue();
+        assertThat(result.summary()).contains("only admins can see that");
+    }
+
+    @Test
+    void topAuthorFewestPhrasingNamesOnlyTheWinner() {
+        stubParse(Intent.TOP_AUTHOR, QuerySpec.Direction.ASC);
+        when(repo.topAuthor(any(), anyInt(), eq(QuerySpec.Direction.ASC))).thenReturn(new Table(List.of("Author", "Books"),
+            List.of(List.of("George Orwell", 2L), List.of("Frank Herbert", 5L))));
+
+        QueryResult result = service.answer(uid, false, "Which author has the fewest books?");
+
+        assertThat(result.summary()).isEqualTo("George Orwell has the fewest books in your library (2).");
+    }
+
+    @Test
+    void leastPopularGenreNamesTheWinnerAscendingInsteadOfDescending() {
+        stubParse(Intent.MOST_POPULAR_GENRE, QuerySpec.Direction.ASC);
+        when(repo.genreBreakdown(any(), eq(QuerySpec.Direction.ASC))).thenReturn(new Table(List.of("Genre", "Books"),
+            List.of(List.of("Sci-Fi", 1L), List.of("Drama", 4L))));
+
+        QueryResult result = service.answer(uid, true, "Which genre is least popular?");
+
+        assertThat(result.summary()).isEqualTo("Sci-Fi has the fewest books in the whole library (1).");
+    }
+
+    @Test
+    void mostPopularBookLeastPhrasingNamesTheWinnerAscending() {
+        stubParse(Intent.MOST_POPULAR_BOOK, QuerySpec.Direction.ASC);
+        when(repo.popularBooks(anyInt(), eq(QuerySpec.Direction.ASC))).thenReturn(new Table(List.of("Title", "Author", "Owners"),
+            List.of(List.of("Dune", "Frank Herbert", 1L), List.of("1984", "George Orwell", 2L))));
+
+        QueryResult result = service.answer(uid, true, "Which book is least popular?");
+
+        assertThat(result.summary()).isEqualTo("The least popular book is 'Dune' by Frank Herbert, owned by 1 user(s).");
+    }
+
+    /**
+     * "Which user has spent the least money" has no dedicated Intent - it reaches the generic engine
+     * (see AgentService#handleUnknown), which always sorts a per-user scalar ranking DESC and
+     * narrates it with hardcoded "most" wording (SummaryFormatter#groupSummary). Flipping just the SQL
+     * order there would silently answer the opposite of what was asked, so this declines instead of
+     * guessing - see requirement 3 in the bug report: a direction word must never be dropped silently.
+     */
+    @Test
+    void perUserScalarRankingWithAnAscendingWordDeclinesInsteadOfAnsweringTheOppositeOfWhatWasAsked() {
+        stubUnknownWithSpec(new QuerySpec(Aggregate.SUM, Field.PRICE, QuerySpec.Filters.NONE, GroupBy.USER, null, null));
+
+        QueryResult result = service.answer(uid, true, "Which user has spent the least money?");
+
+        assertThat(result.suggestedQuestions()).isTrue();
+        assertThat(result.summary()).isEqualTo("Try one of these questions.");
     }
 
     @Test
@@ -323,7 +439,7 @@ class AgentServiceTest {
     /** The legacy parser cannot express "sum of pages per user" as an Intent, so it reports UNKNOWN. */
     private void stubUnknownWithSpec(QuerySpec spec) {
         when(parser.parse(any(), any(), any()))
-            .thenReturn(new Parsed(Intent.UNKNOWN, null, null, null, null, null, null));
+            .thenReturn(new Parsed(Intent.UNKNOWN, null, null, null, null, null, null, null));
         when(parser.toSpec(any(), any(), any())).thenReturn(spec);
         when(repo.genres(any())).thenReturn(List.of());
         when(repo.authors(any())).thenReturn(List.of());

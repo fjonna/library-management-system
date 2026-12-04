@@ -566,4 +566,82 @@ class QueryParserTest {
     void recommendDoesNotHijackCountQuestionAlbanian() {
         assertThat(parse("Sa libra kam?").intent()).isEqualTo(Intent.COUNT_BOOKS);
     }
+
+    // ================================================================================================
+    // Direction / polarity: "least"/"fewest"/"më pak" flips a ranking intent to ASC instead of being
+    // silently dropped and answered as if "most" (DESC) had been asked - see Parsed#direction and
+    // Vocabulary#ASCENDING_WORDS.
+    // ================================================================================================
+
+    @Test
+    void ownerOfLeastBooksEnglish() {
+        QueryParser.Parsed p = parse("Who has the least books?");
+        assertThat(p.intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    @Test
+    void ownerOfFewestBooksEnglish() {
+        QueryParser.Parsed p = parse("Who owns the fewest books?");
+        assertThat(p.intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    @Test
+    void ownerOfLeastBooksAlbanian() {
+        QueryParser.Parsed p = parse("Kush ka më pak libra?");
+        assertThat(p.intent()).isEqualTo(Intent.MOST_BOOKS_OWNER);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    @Test
+    void topAuthorFewestBooksEnglish() {
+        QueryParser.Parsed p = parse("Which author has the fewest books?");
+        assertThat(p.intent()).isEqualTo(Intent.TOP_AUTHOR);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    @Test
+    void leastPopularGenreEnglish() {
+        QueryParser.Parsed p = parse("Which genre is least popular?");
+        assertThat(p.intent()).isEqualTo(Intent.MOST_POPULAR_GENRE);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    @Test
+    void genreWithTheFewestBooksAlbanian() {
+        QueryParser.Parsed p = parse("Cili zhanër ka më pak libra?");
+        assertThat(p.intent()).isEqualTo(Intent.MOST_POPULAR_GENRE);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    @Test
+    void leastPopularBookEnglish() {
+        QueryParser.Parsed p = parse("Which book is the least popular?");
+        assertThat(p.intent()).isEqualTo(Intent.MOST_POPULAR_BOOK);
+        assertThat(p.direction()).isEqualTo(QuerySpec.Direction.ASC);
+    }
+
+    // ---- regression: every existing "most" phrasing must keep defaulting to descending order -------
+
+    @Test
+    void mostPhrasingsStillDefaultToDescendingDirection() {
+        assertThat(parse("Who owns the most books?").direction()).isEqualTo(QuerySpec.Direction.DESC);
+        assertThat(parse("Which author has the most books?").direction()).isEqualTo(QuerySpec.Direction.DESC);
+        assertThat(parse("Which is the most popular book?").direction()).isEqualTo(QuerySpec.Direction.DESC);
+        assertThat(parse("What is the most popular genre?").direction()).isEqualTo(QuerySpec.Direction.DESC);
+        assertThat(parse("Kush ka më shumë libra?").direction()).isEqualTo(QuerySpec.Direction.DESC);
+        assertThat(parse("Cili autor ka më shumë libra?").direction()).isEqualTo(QuerySpec.Direction.DESC);
+    }
+
+    @Test
+    void noExistingExampleQuestionIsMisreadAsAscending() {
+        List<String> all = new java.util.ArrayList<>(AgentService.COMMON_EXAMPLES);
+        all.addAll(AgentService.ADMIN_ONLY_EXAMPLES);
+        for (String example : all) {
+            assertThat(parse(example).direction())
+                .as("direction for example question: " + example)
+                .isNotEqualTo(QuerySpec.Direction.ASC);
+        }
+    }
 }

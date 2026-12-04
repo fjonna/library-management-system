@@ -109,10 +109,15 @@ public class AgentRepository {
     }
 
     public Table genreBreakdown(Filter f) {
+        return genreBreakdown(f, QuerySpec.Direction.DESC);
+    }
+
+    /** {@code direction} flips the ranking for a "most/least popular genre" question; the plain breakdown always uses DESC. */
+    public Table genreBreakdown(Filter f, QuerySpec.Direction direction) {
         Where w = where(f);
         return run("select coalesce(b.genre, 'Unknown') as \"Genre\", count(*) as \"Books\""
             + " from books b join users u on u.id = b.user_id" + w.sql()
-            + " group by 1 order by 2 desc, 1", w.params());
+            + " group by 1 order by 2 " + dir(direction) + ", 1", w.params());
     }
 
     public Table booksUnderPrice(Filter f, boolean admin, BigDecimal maxPrice, int limit) {
@@ -137,10 +142,15 @@ public class AgentRepository {
 
     /** Rows tied with the one at the {@code limit} cutoff are kept too (see {@link #withTies}). */
     public Table topAuthor(Filter f, int limit) {
+        return topAuthor(f, limit, QuerySpec.Direction.DESC);
+    }
+
+    /** {@code direction} flips "which author has the fewest books" to ascending order. */
+    public Table topAuthor(Filter f, int limit, QuerySpec.Direction direction) {
         Where w = where(f);
         String sql = "select b.author as \"Author\", count(*) as \"Books\""
             + " from books b join users u on u.id = b.user_id" + w.sql()
-            + " group by b.author order by 2 desc, 1 limit :lim";
+            + " group by b.author order by 2 " + dir(direction) + ", 1 limit :lim";
         w.params().put("lim", TOP_FETCH_CAP);
         Table full = run(sql, w.params());
         return withTies(full, limit, 1);
@@ -164,11 +174,20 @@ public class AgentRepository {
     /** Upper bound on rows fetched for a "top N" ranking, so a tie at the cutoff can still be detected. */
     private static final int TOP_FETCH_CAP = 50;
 
-    /** Admin only (enforced in AgentService). Rows tied with the one at the {@code limit} cutoff are kept too. */
+    /**
+     * Admin only (enforced in AgentService). Rows tied with the one at the {@code limit} cutoff are
+     * kept too. The left join means users with zero books are always included, so "who has the
+     * fewest books" correctly finds them too (see {@link #topOwners(int, QuerySpec.Direction)}).
+     */
     public Table topOwners(int limit) {
+        return topOwners(limit, QuerySpec.Direction.DESC);
+    }
+
+    /** {@code direction} flips "who has the fewest books" to ascending order. */
+    public Table topOwners(int limit, QuerySpec.Direction direction) {
         Table full = run("select u.username as \"User\", count(b.id) as \"Books\""
             + " from users u left join books b on b.user_id = u.id"
-            + " group by u.username order by 2 desc, 1 limit :lim", Map.of("lim", TOP_FETCH_CAP));
+            + " group by u.username order by 2 " + dir(direction) + ", 1 limit :lim", Map.of("lim", TOP_FETCH_CAP));
         return withTies(full, limit, 1);
     }
 
@@ -177,11 +196,21 @@ public class AgentRepository {
      * Rows tied with the one at the {@code limit} cutoff are kept too.
      */
     public Table popularBooks(int limit) {
+        return popularBooks(limit, QuerySpec.Direction.DESC);
+    }
+
+    /** {@code direction} flips "which book is the least popular" to ascending owner-count order. */
+    public Table popularBooks(int limit, QuerySpec.Direction direction) {
         Table full = run("select min(b.title) as \"Title\", min(b.author) as \"Author\","
             + " count(distinct b.user_id) as \"Owners\""
             + " from books b group by lower(trim(b.title)), lower(trim(b.author))"
-            + " order by 3 desc, 1 limit :lim", Map.of("lim", TOP_FETCH_CAP));
+            + " order by 3 " + dir(direction) + ", 1 limit :lim", Map.of("lim", TOP_FETCH_CAP));
         return withTies(full, limit, 2);
+    }
+
+    /** {@code direction} resolves only to the literal "asc"/"desc" SQL keyword - never free text. */
+    private static String dir(QuerySpec.Direction direction) {
+        return direction == QuerySpec.Direction.ASC ? "asc" : "desc";
     }
 
     /**

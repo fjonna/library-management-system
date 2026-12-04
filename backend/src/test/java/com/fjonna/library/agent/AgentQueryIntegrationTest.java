@@ -83,6 +83,39 @@ class AgentQueryIntegrationTest {
             .andExpect(jsonPath("$.suggestedQuestions").value(false));
     }
 
+    /**
+     * Regression for the reported bug: "who has the least books" used to silently drop the direction
+     * word and answer with the user who has the MOST books instead (see also AgentRepositoryTest's
+     * real-SQL "ascending" tests, which cover zero-book users being included via the left join).
+     */
+    @Test
+    void adminAskingWhoHasTheLeastBooksGetsTheFewestBooksOwnerNotTheMost() throws Exception {
+        RequestPostProcessor admin = TestJwt.admin(UUID.randomUUID(), "root-least", "root-least@example.com");
+        RequestPostProcessor hasLots = newUser("haslots-least");
+        createBook(admin, "Dune", "Frank Herbert", "40.00");
+        createBook(hasLots, "1984", "George Orwell", "10.00");
+        createBook(hasLots, "Foundation", "Isaac Asimov", "12.00");
+        createBook(hasLots, "Emma", "Jane Austen", "8.00");
+
+        mockMvc.perform(ask(admin, "Who has the least books?"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.intent").value("MOST_BOOKS_OWNER"))
+            .andExpect(jsonPath("$.suggestedQuestions").value(false))
+            .andExpect(jsonPath("$.summary").value(org.hamcrest.Matchers.containsString("fewest")))
+            .andExpect(jsonPath("$.summary").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("owns the most"))));
+    }
+
+    @Test
+    void regularUserAskingWhoHasTheLeastBooksStillGetsTheNotAvailableAnswer() throws Exception {
+        RequestPostProcessor user = newUser("bob-least");
+
+        mockMvc.perform(ask(user, "Who has the least books?"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.suggestedQuestions").value(true))
+            .andExpect(jsonPath("$.summary")
+                .value(org.hamcrest.Matchers.containsString("only admins can see that")));
+    }
+
     @Test
     void adminAskingHowManyBooksDoIHaveGetsOwnCountNotGlobal() throws Exception {
         RequestPostProcessor admin = TestJwt.admin(UUID.randomUUID(), "root-personal", "root-personal@example.com");

@@ -104,6 +104,17 @@ public class Vocabulary {
         "popular", "common", "bestsell", "popullor", "popullarizuar", "me i njohur", "me i shitur", "me i lexuar");
 
     /**
+     * The ASC counterpart of {@link #SUPERLATIVE_WORDS}: flips a ranking question ("who has the
+     * MOST books" -> "who has the LEAST books") instead of silently answering the opposite of what
+     * was asked. Checked alongside {@link #SUPERLATIVE_WORDS} wherever a ranking intent is detected
+     * (see {@link SpecParser#isAscendingPhrase}, {@link SpecParser#isPopularGenreQuestion}, and the
+     * author branch of {@link SpecParser#groupBy}).
+     */
+    static final List<String> ASCENDING_WORDS = List.of(
+        "least", "fewest", "lowest", "smallest", "less", "minimum",
+        "me pak", "me i pakte", "me e pakte", "me te pakte");
+
+    /**
      * First-person possessive/pronoun: present -> scope to the asker's own books even when they're
      * an admin (see {@link SpecParser#isPersonalQuestion}). Never a signal for ownership-ranking or
      * other cross-user admin-only questions - "who owns the most books" has no personal pronoun in
